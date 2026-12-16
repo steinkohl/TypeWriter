@@ -45,6 +45,8 @@ in [docs/protocol.md](docs/protocol.md).
 
 See [docs/wiring.md](docs/wiring.md).
 
+![Pinout](docs/pinout.svg)
+
 ### 2. Mega firmware
 
 The firmware is a [PlatformIO](https://platformio.org/) project. On the Pi

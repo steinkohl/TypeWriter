@@ -21,6 +21,8 @@ Mega is connected to the two keyboard connectors of the mainboard.
                                   └────────────────┘
 ```
 
+![Pinout](pinout.svg)
+
 "Column" = pin of the left connector, "row" = pin of the right connector
 (numbered as in the matrix table in the README, 0 = top).
 
