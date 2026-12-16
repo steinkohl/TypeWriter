@@ -9,8 +9,9 @@
  * fast enough for the 200 us strobes no matter what the main loop does.
  *
  * Pins: rows 0,1,2,3,6,7,8,9 -> D22..D29 (PA0..PA7)
- *       cols 0..7            -> A8..A15  (PK0..PK7)
- *       cols 8,9             -> D53, D52 (PB0, PB1)
+ *       cols 0..7            -> D53, D52, D51, D50, D10, D11, D12, D13
+ *                               (PB0..PB7)
+ *       cols 8,9             -> D15, D14 (PJ0, PJ1)
  */
 #pragma once
 

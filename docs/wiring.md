@@ -8,12 +8,12 @@ Mega is connected to the two keyboard connectors of the mainboard.
  Keyboard (matrix)                Arduino Mega 2560              KX-R191 mainboard
  ┌───────────────┐   10 columns  ┌─────────────────┐  10 columns ┌──────────────────┐
  │ left connector├──────────────►│ D49..D40        │◄────────────┤ left connector   │
- │               │               │        A8..A15, │             │                  │
- │               │    8 rows     │        D53, D52 │   8 rows    │                  │
+ │               │               │   D53..D50,     │             │                  │
+ │               │    8 rows     │   D10..D15      │   8 rows    │                  │
  │ right conn.   ├──────────────►│ D37..D30        ├────────────►│ right connector  │
  │               │               │        D22..D29 │             │                  │
  │   pin 4 (GND) ├───────────────┼──── GND ────────┼─────────────┤ pin 4 (GND)      │
- │   pin 5 (LED) │◄──── 330 Ω ───┤ D51         D50 │◄────────────┤ pin 5 (caps LED) │
+ │   pin 5 (LED) │◄──── 330 Ω ───┤ D39         D38 │◄────────────┤ pin 5 (caps LED) │
  └───────────────┘               └────────┬────────┘             └──────────────────┘
                                           │ USB
                                   ┌───────┴────────┐
@@ -30,13 +30,14 @@ Mega is connected to the two keyboard connectors of the mainboard.
 
 | Connector | Pin | Mega pin | Port |
 |-----------|-----|----------|------|
-| left (columns) | 0 … 7 | A8 … A15 | PK0 … PK7 |
-| left (columns) | 8 | D53 | PB0 |
-| left (columns) | 9 | D52 | PB1 |
+| left (columns) | 0, 1, 2, 3 | D53, D52, D51, D50 | PB0 … PB3 |
+| left (columns) | 4, 5, 6, 7 | D10, D11, D12, D13 | PB4 … PB7 |
+| left (columns) | 8 | D15 | PJ0 |
+| left (columns) | 9 | D14 | PJ1 |
 | right (rows) | 0, 1, 2, 3 | D22, D23, D24, D25 | PA0 … PA3 |
 | right (rows) | 6, 7, 8, 9 | D26, D27, D28, D29 | PA4 … PA7 |
 | right | 4 (GND) | GND | – |
-| right | 5 (caps lock LED) | D50, plus 10 kΩ from D50 to GND | PB3 |
+| right | 5 (caps lock LED) | D38, plus 10 kΩ from D38 to GND | PD7 |
 
 ## Keyboard side
 
@@ -48,7 +49,7 @@ Mega is connected to the two keyboard connectors of the mainboard.
 | right (rows) | 0, 1, 2, 3 | D37, D36, D35, D34 | PC0 … PC3 |
 | right (rows) | 6, 7, 8, 9 | D33, D32, D31, D30 | PC4 … PC7 |
 | right | 4 (GND) | GND (shared with the typewriter) | – |
-| right | 5 (caps lock LED) | D51 via a 330 Ω resistor | PB2 |
+| right | 5 (caps lock LED) | D39 via a 330 Ω resistor | PG2 |
 
 ## Notes
 
@@ -56,9 +57,9 @@ Mega is connected to the two keyboard connectors of the mainboard.
 - **Pin 4** of the right connector (ground) is connected 1:1 from the
   mainboard to the keyboard and to the Mega's GND.
 - **Pin 5** (caps lock LED) goes through the Mega so the Pi can control the
-  LED (e.g. to blink Morse code). The Mega reads the mainboard's level on D50
-  and normally just copies it to D51, so caps lock looks as before.
-  - The **10 kΩ pull-down** on D50 keeps the input defined if the mainboard
+  LED (e.g. to blink Morse code). The Mega reads the mainboard's level on D38
+  and normally just copies it to D39, so caps lock looks as before.
+  - The **10 kΩ pull-down** on D38 keeps the input defined if the mainboard
     only drives the line while the LED is lit.
   - The **330 Ω resistor** limits the LED current. If the keyboard already
     has a series resistor for the LED, a wire is fine instead.
@@ -70,8 +71,17 @@ Mega is connected to the two keyboard connectors of the mainboard.
 - The pins are tied to fixed ports (the firmware reads/writes whole ports so
   it reacts fast enough to the typewriter's 200 µs strobes). To use other
   pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`
-  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D50, D51)
+  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D38, D39)
   are set in `CapsLed.cpp` and can be changed freely.
+- The mainboard columns need pin change interrupts, so only certain pins
+  work for them. Port B (D10–D13, D50–D53) and D14/D15 are used; the analog
+  pins A8–A15 (port K) would work too, but are harder to reach. D0/D1 must
+  stay free (USB serial to the Pi). D14/D15 (Serial3) and D50–D53 (SPI, ICSP
+  header) are not needed for anything else.
+- **D13 (column 7)** also drives the "L" LED of the Mega. On a genuine Mega
+  2560 R3 the LED hangs behind a buffer (op-amp) and does not load the pin.
+  On clones with an unbuffered LED, check that column 7 still works; if not,
+  remove the LED's series resistor.
 - Towards the typewriter the Mega behaves like a switch (open drain): it only
   pulls rows to ground or releases them, it never actively drives 5 V.
 - 5 V logic on the mainboard is assumed (the previous build ran that way). If

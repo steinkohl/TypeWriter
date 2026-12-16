@@ -1,7 +1,7 @@
 #include "CapsLed.h"
 
-#define PIN_FROM_MAINBOARD 50
-#define PIN_TO_KEYBOARD 51
+#define PIN_FROM_MAINBOARD 38
+#define PIN_TO_KEYBOARD 39
 #define CAPS_DEBOUNCE_MS 20		/* report only levels stable this long */
 
 namespace {

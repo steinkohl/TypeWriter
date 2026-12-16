@@ -57,12 +57,12 @@
 <circle cx="340" cy="418" r="11" fill="#1E9E8F" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="423" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D37</text>
 <text x="418" y="423" font-size="14" text-anchor="start" fill="#1E9E8F">Keyboard R0</text>
-<circle cx="300" cy="452" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
+<circle cx="300" cy="452" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="457" font-size="14" font-weight="bold" text-anchor="end" fill="#222">D38</text>
-<text x="222" y="457" font-size="14" text-anchor="end" fill="#999">free</text>
-<circle cx="340" cy="452" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
+<text x="222" y="457" font-size="14" text-anchor="end" fill="#8E5BC9">Mainboard R5 + 10k to GND</text>
+<circle cx="340" cy="452" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="457" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D39</text>
-<text x="418" y="457" font-size="14" text-anchor="start" fill="#999">free</text>
+<text x="418" y="457" font-size="14" text-anchor="start" fill="#8E5BC9">330 Ω → Keyboard R5</text>
 <circle cx="300" cy="486" r="11" fill="#3A7BD5" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="491" font-size="14" font-weight="bold" text-anchor="end" fill="#222">D40</text>
 <text x="222" y="491" font-size="14" text-anchor="end" fill="#3A7BD5">Keyboard L9</text>
@@ -93,82 +93,82 @@
 <circle cx="340" cy="622" r="11" fill="#3A7BD5" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="627" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D49</text>
 <text x="418" y="627" font-size="14" text-anchor="start" fill="#3A7BD5">Keyboard L0</text>
-<circle cx="300" cy="656" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
+<circle cx="300" cy="656" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="661" font-size="14" font-weight="bold" text-anchor="end" fill="#222">D50</text>
-<text x="222" y="661" font-size="14" text-anchor="end" fill="#8E5BC9">Mainboard R5 + 10k to GND</text>
-<circle cx="340" cy="656" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
+<text x="222" y="661" font-size="14" text-anchor="end" fill="#E8833A">Mainboard L3</text>
+<circle cx="340" cy="656" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="661" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D51</text>
-<text x="418" y="661" font-size="14" text-anchor="start" fill="#8E5BC9">330 Ω → Keyboard R5</text>
+<text x="418" y="661" font-size="14" text-anchor="start" fill="#E8833A">Mainboard L2</text>
 <circle cx="300" cy="690" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="695" font-size="14" font-weight="bold" text-anchor="end" fill="#222">D52</text>
-<text x="222" y="695" font-size="14" text-anchor="end" fill="#E8833A">Mainboard L9</text>
+<text x="222" y="695" font-size="14" text-anchor="end" fill="#E8833A">Mainboard L1</text>
 <circle cx="340" cy="690" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="695" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D53</text>
-<text x="418" y="695" font-size="14" text-anchor="start" fill="#E8833A">Mainboard L8</text>
+<text x="418" y="695" font-size="14" text-anchor="start" fill="#E8833A">Mainboard L0</text>
 <circle cx="300" cy="724" r="11" fill="#333333" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="729" font-size="14" font-weight="bold" text-anchor="end" fill="#222">GND</text>
 <circle cx="340" cy="724" r="11" fill="#333333" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="729" font-size="14" font-weight="bold" text-anchor="start" fill="#222">GND</text>
 <text x="418" y="729" font-size="14" text-anchor="start" fill="#333">Mainboard R4, Keyboard R4, 10k</text>
-<text x="60" y="802" font-size="16" font-weight="bold" fill="#222">Mega analog header</text>
+<text x="60" y="802" font-size="16" font-weight="bold" fill="#222">Mega digital pins D8–D15 (top edge)</text>
 <rect x="60" y="816" width="520" height="40" rx="6" fill="#20232A"/>
-<circle cx="96" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="96" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A8</text>
-<text x="96" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L0</text>
-<circle cx="160" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="160" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A9</text>
-<text x="160" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L1</text>
+<circle cx="96" cy="836" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
+<text x="96" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D8</text>
+<text x="96" y="896" font-size="13" text-anchor="middle" fill="#999">free</text>
+<circle cx="160" cy="836" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
+<text x="160" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D9</text>
+<text x="160" y="896" font-size="13" text-anchor="middle" fill="#999">free</text>
 <circle cx="224" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="224" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A10</text>
-<text x="224" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L2</text>
+<text x="224" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D10</text>
+<text x="224" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L4</text>
 <circle cx="288" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="288" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A11</text>
-<text x="288" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L3</text>
+<text x="288" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D11</text>
+<text x="288" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L5</text>
 <circle cx="352" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="352" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A12</text>
-<text x="352" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L4</text>
+<text x="352" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D12</text>
+<text x="352" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L6</text>
 <circle cx="416" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="416" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A13</text>
-<text x="416" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L5</text>
+<text x="416" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D13</text>
+<text x="416" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L7</text>
 <circle cx="480" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="480" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A14</text>
-<text x="480" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L6</text>
+<text x="480" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D14</text>
+<text x="480" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L9</text>
 <circle cx="544" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
-<text x="544" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">A15</text>
-<text x="544" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L7</text>
-<text x="60" y="922" font-size="13" fill="#555">A8–A15 = Mainboard L0–L7 (A14 / L6 optional, no keys in column 6)</text>
+<text x="544" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D15</text>
+<text x="544" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L8</text>
+<text x="60" y="922" font-size="13" fill="#555">D10–D13 = Mainboard L4–L7 (D12 / L6 optional), D15 / D14 = Mainboard L8 / L9. D0/D1 stay free (USB serial).</text>
 <text x="950" y="118" font-size="16" font-weight="bold" text-anchor="middle" fill="#222">Connectors → Mega pin</text>
 <text x="760" y="144" font-size="14" font-weight="bold" fill="#222">Mainboard L (columns)</text>
 <rect x="760" y="158" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="176" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">0</text>
-<text x="800" y="176" font-size="14" fill="#222">A8</text>
+<text x="800" y="176" font-size="14" fill="#222">D53</text>
 <rect x="760" y="192" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="210" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">1</text>
-<text x="800" y="210" font-size="14" fill="#222">A9</text>
+<text x="800" y="210" font-size="14" fill="#222">D52</text>
 <rect x="760" y="226" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="244" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">2</text>
-<text x="800" y="244" font-size="14" fill="#222">A10</text>
+<text x="800" y="244" font-size="14" fill="#222">D51</text>
 <rect x="760" y="260" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="278" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">3</text>
-<text x="800" y="278" font-size="14" fill="#222">A11</text>
+<text x="800" y="278" font-size="14" fill="#222">D50</text>
 <rect x="760" y="294" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="312" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">4</text>
-<text x="800" y="312" font-size="14" fill="#222">A12</text>
+<text x="800" y="312" font-size="14" fill="#222">D10</text>
 <rect x="760" y="328" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="346" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">5</text>
-<text x="800" y="346" font-size="14" fill="#222">A13</text>
+<text x="800" y="346" font-size="14" fill="#222">D11</text>
 <rect x="760" y="362" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="380" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">6</text>
-<text x="800" y="380" font-size="14" fill="#222">A14 (opt.)</text>
+<text x="800" y="380" font-size="14" fill="#222">D12 (opt.)</text>
 <rect x="760" y="396" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="414" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">7</text>
-<text x="800" y="414" font-size="14" fill="#222">A15</text>
+<text x="800" y="414" font-size="14" fill="#222">D13</text>
 <rect x="760" y="430" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="448" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">8</text>
-<text x="800" y="448" font-size="14" fill="#222">D53</text>
+<text x="800" y="448" font-size="14" fill="#222">D15</text>
 <rect x="760" y="464" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="482" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">9</text>
-<text x="800" y="482" font-size="14" fill="#222">D52</text>
+<text x="800" y="482" font-size="14" fill="#222">D14</text>
 <text x="970" y="144" font-size="14" font-weight="bold" fill="#222">Mainboard R (rows)</text>
 <rect x="970" y="158" width="30" height="26" rx="4" fill="#C8414B"/>
 <text x="985" y="176" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">0</text>
@@ -187,7 +187,7 @@
 <text x="1010" y="312" font-size="14" fill="#222">GND</text>
 <rect x="970" y="328" width="30" height="26" rx="4" fill="#8E5BC9"/>
 <text x="985" y="346" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">5</text>
-<text x="1010" y="346" font-size="14" fill="#222">D50 (+10k→GND)</text>
+<text x="1010" y="346" font-size="14" fill="#222">D38 (+10k→GND)</text>
 <rect x="970" y="362" width="30" height="26" rx="4" fill="#C8414B"/>
 <text x="985" y="380" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">6</text>
 <text x="1010" y="380" font-size="14" fill="#222">D26</text>
@@ -249,7 +249,7 @@
 <text x="1010" y="712" font-size="14" fill="#222">GND</text>
 <rect x="970" y="728" width="30" height="26" rx="4" fill="#8E5BC9"/>
 <text x="985" y="746" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">5</text>
-<text x="1010" y="746" font-size="14" fill="#222">D51 via 330 Ω</text>
+<text x="1010" y="746" font-size="14" fill="#222">D39 via 330 Ω</text>
 <rect x="970" y="762" width="30" height="26" rx="4" fill="#1E9E8F"/>
 <text x="985" y="780" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">6</text>
 <text x="1010" y="780" font-size="14" fill="#222">D33</text>

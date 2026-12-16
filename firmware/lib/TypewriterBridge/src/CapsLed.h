@@ -4,8 +4,8 @@
  * The LED line (row connector pin 5) is routed through the Mega instead of
  * being wired straight through:
  *
- *   mainboard R5 -> D50 (input, 10k pull-down to GND)
- *   D51 (output) -> 330 ohm -> keyboard R5
+ *   mainboard R5 -> D38 (input, 10k pull-down to GND)
+ *   D39 (output) -> 330 ohm -> keyboard R5
  *
  * In AUTO mode the Mega copies the mainboard's level to the LED, so caps
  * lock looks as before. The Pi can switch the LED on or off, or let it

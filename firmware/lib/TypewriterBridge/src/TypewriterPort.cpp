@@ -24,8 +24,8 @@ bool passthroughOn = true;
  */
 inline void mirror()
 {
-	uint8_t lo = ~PINK;					/* cols 0..7, active low */
-	uint8_t hi = ~PINB & 0x03;			/* cols 8, 9 */
+	uint8_t lo = ~PINB;					/* cols 0..7, active low */
+	uint8_t hi = ~PINJ & 0x03;			/* cols 8, 9 */
 	uint8_t rows = 0;
 
 	if (lo) {
@@ -65,7 +65,7 @@ ISR(PCINT0_vect)
 	mirror();
 }
 
-ISR(PCINT2_vect)
+ISR(PCINT1_vect)
 {
 	mirror();
 }
@@ -78,15 +78,15 @@ void begin()
 	PORTA = 0;
 	DDRA = 0;
 	/* columns: inputs with pull-up */
-	DDRK = 0;
-	PORTK = 0xFF;
-	DDRB &= ~0x03;
-	PORTB |= 0x03;
+	DDRB = 0;
+	PORTB = 0xFF;
+	DDRJ &= ~0x03;
+	PORTJ |= 0x03;
 
 	/* pin change interrupts on all column lines */
-	PCMSK2 = 0xFF;
-	PCMSK0 = 0x03;
-	PCICR = _BV(PCIE2) | _BV(PCIE0);
+	PCMSK0 = 0xFF;				/* PB0..PB7 */
+	PCMSK1 = _BV(PCINT9) | _BV(PCINT10);	/* PJ0, PJ1 (not PE0 = RX0) */
+	PCICR = _BV(PCIE0) | _BV(PCIE1);
 }
 
 void setPhysical(uint8_t col, uint8_t rowMask)
