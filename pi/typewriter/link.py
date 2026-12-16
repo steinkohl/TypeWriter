@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import logging
 import queue
 import re
@@ -22,6 +23,31 @@ CapsHandler = Callable[[bool], None]
 
 class LinkError(Exception):
     pass
+
+
+def find_device() -> str | None:
+    """Serial port of the Mega: genuine boards show up as ttyACM, clones with
+    a CH340 USB chip as ttyUSB. Prefers stable /dev/serial/by-id names."""
+    by_id = sorted(glob.glob("/dev/serial/by-id/*"))
+    for pattern in ("Arduino", "1a86", "CH340", "FTDI", ""):
+        for path in by_id:
+            if pattern.lower() in path.lower():
+                return path
+    for pattern in ("/dev/ttyACM*", "/dev/ttyUSB*"):
+        found = sorted(glob.glob(pattern))
+        if found:
+            return found[0]
+    return None
+
+
+def resolve_device(device: str) -> str:
+    """``auto`` -> the detected port; anything else unchanged."""
+    if device != "auto":
+        return device
+    found = find_device()
+    if not found:
+        raise LinkError("no serial port found: is the Mega plugged in? (ls /dev/serial/by-id/)")
+    return found
 
 
 def morse_text(text: str) -> str:
@@ -69,6 +95,7 @@ class Link:
         import serial  # pyserial; imported late so tests run without it
 
         # exclusive: a second program on the same port would steal replies
+        device = resolve_device(device)
         port = serial.Serial(device, BAUDRATE, timeout=0.2, exclusive=True)
         link = cls(port, on_key, on_caps)
         # Opening the port resets the Mega; wait for its greeting.

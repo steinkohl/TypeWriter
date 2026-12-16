@@ -14,7 +14,6 @@ Each step explains what is wrong, in terms of wires and Mega pins.
 from __future__ import annotations
 
 import argparse
-import glob
 import queue
 import select
 import subprocess
@@ -22,7 +21,7 @@ import sys
 import time
 
 from . import keymap
-from .link import Link, LinkError
+from .link import Link, LinkError, resolve_device
 
 # --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
 MB_ROW_PINS = {0: 22, 1: 23, 2: 24, 3: 25, 6: 26, 7: 27, 8: 28, 9: 29}
@@ -367,16 +366,11 @@ class Tester:
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
 
 
-def find_device() -> str:
-    found = sorted(glob.glob("/dev/serial/by-id/*Arduino*"))
-    return found[0] if found else "/dev/ttyACM0"
-
-
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="Check the typewriter wiring step by step")
     p.add_argument("steps", nargs="*", metavar="STEP",
                    help=f"steps to run (default: all): {', '.join(STEPS)}")
-    p.add_argument("--device", default=None, help="serial port of the Mega (auto)")
+    p.add_argument("--device", default="auto", help="serial port of the Mega (%(default)s)")
     a = p.parse_args(argv)
     steps = a.steps or STEPS
     unknown = [s for s in steps if s not in STEPS]
@@ -392,9 +386,9 @@ def main(argv=None) -> None:
                  "  sudo systemctl stop typewriterd")
 
     events: queue.Queue = queue.Queue()
-    device = a.device or find_device()
-    print(f"Connecting to the Mega on {device} ...")
     try:
+        device = resolve_device(a.device)
+        print(f"Connecting to the Mega on {device} ...")
         link = Link.open(
             device,
             on_key=lambda down, key: events.put(("D" if down else "U", key)),

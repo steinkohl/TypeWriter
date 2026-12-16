@@ -31,7 +31,7 @@ MAX_JOB_BYTES = 1 << 20
 
 @dataclass
 class Config:
-    device: str = "/dev/ttyACM0"
+    device: str = "auto"
     host: str = "0.0.0.0"
     port: int = 9100
     width: int = 70
@@ -222,7 +222,7 @@ class JobServer(socketserver.ThreadingTCPServer):
 def parse_args(argv=None) -> Config:
     d = Config()
     p = argparse.ArgumentParser(description="Panasonic KX-R191 typewriter print server")
-    p.add_argument("--device", default=d.device, help="serial port of the Mega (%(default)s)")
+    p.add_argument("--device", default=d.device, help="serial port of the Mega, or auto (%(default)s)")
     p.add_argument("--host", default=d.host, help="listen address (%(default)s)")
     p.add_argument("--port", type=int, default=d.port, help="listen port (%(default)s)")
     p.add_argument("--width", type=int, default=d.width, help="characters per line (%(default)s)")

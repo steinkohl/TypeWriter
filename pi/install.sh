@@ -17,12 +17,18 @@ ln -sf /opt/typewriter/venv/bin/typewriter-print /usr/local/bin/typewriter-print
 ln -sf /opt/typewriter/venv/bin/typewriter-test /usr/local/bin/typewriter-test
 
 if [ ! -e /etc/default/typewriterd ]; then
-	device=$(ls /dev/serial/by-id/*Arduino* 2>/dev/null | head -n 1 || true)
 	cat >/etc/default/typewriterd <<EOF
 # Options for typewriterd, see: /opt/typewriter/venv/bin/typewriterd --help
-TYPEWRITERD_OPTS="--device ${device:-/dev/ttyACM0}"
+# The serial port of the Mega is detected automatically (--device auto);
+# set it explicitly if several USB serial devices are connected, e.g.
+# --device /dev/serial/by-id/usb-1a86_USB2.0-Serial-if00-port0
+TYPEWRITERD_OPTS=""
 EOF
-	echo "Created /etc/default/typewriterd (device: ${device:-/dev/ttyACM0})"
+	echo "Created /etc/default/typewriterd"
+elif grep -q -- "--device /dev/ttyACM0" /etc/default/typewriterd && [ ! -e /dev/ttyACM0 ]; then
+	# fix the port written by older versions of this script
+	sed -i 's#--device /dev/ttyACM0#--device auto#' /etc/default/typewriterd
+	echo "Updated /etc/default/typewriterd: --device auto"
 fi
 
 install -m 644 systemd/typewriterd.service /etc/systemd/system/typewriterd.service
