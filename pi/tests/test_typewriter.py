@@ -129,6 +129,18 @@ class WiringTestAnalysis(unittest.TestCase):
         self.assertIn("position of L1 shows L0", problems[0])
         problems, _ = wt.analyze_scan(self.scan("987654321" * 4, c0=0))
         self.assertIn("Mainboard L0 (D53) is never strobed", problems[0])
+        # column 6 missing is fine, but swapped wires are still found
+        problems, info = wt.analyze_scan(self.scan("987543210" * 4, c6=0))
+        self.assertEqual(problems, [])
+        self.assertIn("Column 6 has no keys", info[0])
+        problems, _ = wt.analyze_scan(self.scan("987541230" * 4, c6=0))
+        self.assertIn("position of L3 shows L1", problems[0])
+        # short overlaps are a slow line, long ones a short circuit
+        problems, info = wt.analyze_scan(self.scan("9876543210" * 4, multi=227, overlap_us=6))
+        self.assertEqual(problems, [])
+        self.assertIn("rises slowly", " ".join(info))
+        problems, _ = wt.analyze_scan(self.scan("9876543210" * 4, multi=50, overlap_us=200))
+        self.assertIn("shorted", problems[0])
 
     def test_keys(self):
         self.assertEqual(wt.analyze_keys([("q", (1, 2), [(1, 2)])]), [])
@@ -136,6 +148,13 @@ class WiringTestAnalysis(unittest.TestCase):
         self.assertIn("row R1 should arrive on D36, but arrives on D35", problems[0])
         self.assertIn("nothing arrived", problems[1])
         self.assertIn("several keys", wt.analyze_keys([("e", (0, 3), [(0, 3), (0, 2)])])[0])
+        # the real result of a keyboard plug turned around
+        rotated = [("1", (0, 0), [(9, 9)]), ("2", (0, 1), [(8, 9)]), ("q", (1, 2), [(7, 8)]),
+                   ("z", (2, 3), []), ("y", (7, 7), [(2, 2)]), ("Space", (3, 9), [(0, 6)]),
+                   ("+", (8, 2), [(7, 1)]), ("Backspace", (9, 2), [(7, 0)])]
+        problems = wt.analyze_keys(rotated)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("rotated by 180", problems[0])
 
     def test_printout(self):
         self.assertEqual(wt.analyze_printout("1 2 q z a ö y m +"), [])

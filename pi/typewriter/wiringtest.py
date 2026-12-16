@@ -99,17 +99,30 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
         )
     expected = max(counts.values())
     for c, n in counts.items():
-        if n == 0:
-            optional = " (column 6 has no keys, but should still be strobed)" if c == 6 else ""
+        if n == 0 and c == 6:
+            info.append(f"{pin(MB_COL_PINS[6])} is never strobed. Column 6 has no keys, so the "
+                        f"typewriter may well skip it (or the optional wire is missing): fine.")
+        elif n == 0:
             problems.append(f"{pin(MB_COL_PINS[c])} is never strobed: wire missing or on "
-                            f"the wrong pin{optional}")
+                            f"the wrong pin")
         elif n < expected * 0.8:
             problems.append(f"{pin(MB_COL_PINS[c])} is strobed only {n}x instead of ~{expected}x: "
                             f"loose contact?")
     multi = int(scan.get("multi", "0"))
-    if multi:
-        problems.append(f"Several columns were low at the same time ({multi}x): two column "
-                        f"wires shorted, or the typewriter scans that way")
+    overlap = int(scan.get("overlap_us", "-1"))
+    if multi and 0 <= overlap <= 30:
+        info.append(
+            f"The previous column still looks low for up to {overlap} µs after the next one "
+            f"starts ({multi}x): the typewriter only pulls columns low and the line rises "
+            f"slowly. Firmware 4 handles that; 4.7 kΩ pull-ups from each mainboard column "
+            f"wire to 5 V would make the signal cleaner."
+        )
+    elif multi:
+        problems.append(
+            f"Several columns were low at the same time ({multi}x"
+            + (f", up to {overlap} µs" if overlap >= 0 else "")
+            + "): two mainboard column wires shorted?"
+        )
     info.append(f"{expected * 1000 // ms} scans per second, strobe {scan.get('low_us')} µs, "
                 f"shortest gap to the next column {scan.get('gap_us')} µs")
 
@@ -117,11 +130,11 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
     cycle = _cycle(order)
     if cycle:
         info.append("Strobe order: " + " ".join(f"L{c}" for c in cycle))
-        descending = [(cycle[0] - i) % 10 for i in range(len(cycle))]
-        if len(cycle) == 10 and cycle != descending:
-            start = cycle.index(9)
-            rotated = cycle[start:] + cycle[:start]
-            wrong = [(i, c) for i, c in zip(range(9, -1, -1), rotated) if i != c]
+        present = [c for c in range(9, -1, -1) if counts[c]]
+        start = cycle.index(present[0]) if present[0] in cycle else 0
+        rotated = cycle[start:] + cycle[:start]
+        if sorted(rotated) == sorted(present) and rotated != present:
+            wrong = [(i, c) for i, c in zip(present, rotated) if i != c]
             pairs = ", ".join(f"position of L{i} shows L{c}" for i, c in wrong)
             problems.append(
                 "The typewriter strobes its columns from L9 down to L0; the Mega sees "
@@ -144,6 +157,17 @@ def _cycle(order: list[int]) -> list[int]:
 
 def analyze_keys(results: list[tuple[str, keymap.Key, list[keymap.Key]]]) -> list[str]:
     """results: (label, expected position, positions the Mega reported)."""
+    answered = [(e, s[0]) for _, e, s in results if s]
+    rotated = [1 for (er, ec), (sr, sc) in answered if (sr, sc) == (9 - ec, 9 - er)]
+    if len(answered) >= 3 and len(rotated) >= 0.75 * len(answered):
+        return [
+            "The keyboard plug is connected rotated by 180°: keyboard column L<n> arrives as "
+            "row R<9-n> and keyboard row R<n> as column L<9-n> (both keyboard connectors "
+            "swapped and mirrored). Turn the keyboard connector around, or swap the wires: "
+            "keyboard left pin 0 belongs to D49, left pin 9 to D40, right pin 0 to D37, right "
+            "pin 9 to D30. That also puts the keyboard's GND and LED pins (right 4/5) on the "
+            "right wires again."
+        ]
     problems = []
     for label, (er, ec), seen in results:
         if not seen:
@@ -290,6 +314,15 @@ class Tester:
                 seen = [first[1]]
                 while (extra := self.wait_event("D", 0.3)) is not None:
                     seen.append(extra[1])
+                held = set(seen)  # wait until everything is released again
+                end = time.monotonic() + 5
+                while held and time.monotonic() < end:
+                    try:
+                        kind, key = self.events.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    if kind == "U":
+                        held.discard(key)
                 status = "✓" if seen == [expected] else "✗"
                 self.say(f"     {status} Mega saw {', '.join(describe_key(k) for k in seen)}")
                 results.append((label, expected, seen))
@@ -399,7 +432,7 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 3:
+        if int(status.get("fw", "0")) < 4:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
                      f"one: cd firmware && pio run -t upload")
         tester = Tester(link, events)

@@ -42,6 +42,7 @@ struct ScanDiag {
 	uint8_t order[40];			/* columns in the order they were strobed */
 	uint8_t orderLen;
 	uint16_t multi;				/* times more than one column was low */
+	uint16_t maxOverlapUs;		/* ... for at most this long */
 	uint16_t minLowUs;			/* shortest / longest strobe */
 	uint16_t maxLowUs;
 	uint16_t minGapUs;			/* shortest time from a release to the next strobe */

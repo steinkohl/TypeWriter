@@ -163,6 +163,8 @@ void cmdScan(const char *p)
 	}
 	Serial.print(F(" multi="));
 	Serial.print(d.multi);
+	Serial.print(F(" overlap_us="));
+	Serial.print(d.maxOverlapUs);
 	Serial.print(F(" low_us="));
 	Serial.print(d.minLowUs == 65535 ? 0 : d.minLowUs);
 	Serial.print('-');

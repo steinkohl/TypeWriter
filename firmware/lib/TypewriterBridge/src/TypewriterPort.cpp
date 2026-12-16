@@ -14,7 +14,8 @@ volatile uint8_t rowsLo[16];
 volatile uint8_t rowsHi[16];
 volatile uint8_t rows8;
 volatile uint8_t rows9;
-volatile uint16_t prevCols;			/* columns strobed at the last interrupt */
+volatile uint8_t prevLo, prevHi;	/* columns low at the last interrupt */
+volatile uint8_t activeLo, activeHi;	/* column(s) the typewriter is reading */
 volatile uint16_t watchMask;		/* column whose strobes are counted */
 volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
@@ -40,12 +41,29 @@ inline __attribute__((always_inline)) void mirror()
 {
 	uint8_t lo = ~PINB;					/* cols 0..7, active low */
 	uint8_t hi = ~PINJ & 0x03;			/* cols 8, 9 */
-	uint8_t rows = rowsLo[lo & 0x0F] | rowsHi[__builtin_avr_swap(lo) & 0x0F];
 
-	if (hi & 0x01) {
+	/*
+	 * Only the column that went low last is being read. The previous one
+	 * may still look low for a few microseconds while its line rises
+	 * (the typewriter only pulls columns low); answering for it too would
+	 * show its keys in the new column as well.
+	 */
+	uint8_t fellLo = lo & ~prevLo;
+	uint8_t fellHi = hi & ~prevHi;
+	uint8_t aLo, aHi;
+	if (fellLo | fellHi) {
+		aLo = fellLo;
+		aHi = fellHi;
+	} else {
+		aLo = activeLo & lo;
+		aHi = activeHi & hi;
+	}
+	uint8_t rows = rowsLo[aLo & 0x0F] | rowsHi[__builtin_avr_swap(aLo) & 0x0F];
+
+	if (aHi & 0x01) {
 		rows |= rows8;
 	}
-	if (hi & 0x02) {
+	if (aHi & 0x02) {
 		rows |= rows9;
 	}
 	/*
@@ -53,8 +71,11 @@ inline __attribute__((always_inline)) void mirror()
 	 * all others actively high, so a released row rises at once.
 	 */
 	PORTA = ~rows;
+	activeLo = aLo;
+	activeHi = aHi;
 
 	uint16_t now = lo | ((uint16_t) hi << 8);
+	uint16_t prevCols = prevLo | ((uint16_t) prevHi << 8);
 	if (watchMask) {
 		if (now & ~prevCols & watchMask) {
 			watchArmed = 1;				/* strobe of the watched column began */
@@ -65,7 +86,8 @@ inline __attribute__((always_inline)) void mirror()
 			}
 		}
 	}
-	prevCols = now;
+	prevLo = lo;
+	prevHi = hi;
 }
 
 }
@@ -190,6 +212,7 @@ ScanDiag scanDiag(uint16_t ms)
 	d.minGapUs = 65535;
 	unsigned long lowSince[NUM_COLS] = { 0 };
 	unsigned long lastRelease = 0;
+	unsigned long multiSince = 0;
 	uint16_t prev = strobedColumns();
 	unsigned long start = millis();
 
@@ -229,8 +252,16 @@ ScanDiag scanDiag(uint16_t ms)
 				}
 			}
 		}
-		if (now & (now - 1)) {
+		bool several = now & (now - 1);
+		if (several && !multiSince) {
 			d.multi++;			/* more than one column low */
+			multiSince = t | 1;
+		} else if (!several && multiSince) {
+			unsigned long o = t - multiSince;
+			if (o > d.maxOverlapUs) {
+				d.maxOverlapUs = o > 65535 ? 65535 : o;
+			}
+			multiSince = 0;
 		}
 		prev = now;
 	}
