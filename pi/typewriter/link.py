@@ -17,6 +17,7 @@ BAUDRATE = 115200
 MORSE_MAX_TEXT = 60
 LED_MODES = {"auto": "A", "off": "0", "on": "1"}
 KeyHandler = Callable[[bool, Key], None]
+CapsHandler = Callable[[bool], None]
 
 
 class LinkError(Exception):
@@ -41,24 +42,35 @@ class Link:
     ``readline()`` must return ``b""`` after a short timeout.
     """
 
-    def __init__(self, port, on_key: KeyHandler | None = None):
+    def __init__(
+        self, port, on_key: KeyHandler | None = None, on_caps: CapsHandler | None = None
+    ):
         self._port = port
         self._on_key = on_key
+        self._on_caps = on_caps
         self._replies: queue.Queue[str] = queue.Queue()
         self._hello = threading.Event()
         self._lock = threading.Lock()
         self._closed = False
         self.status: dict[str, str] = {}
         self.caps_lock: bool | None = None  # as shown by the typewriter's LED
+        self._info: list[str] = []  # report lines of the running command
         self._reader = threading.Thread(target=self._read_loop, name="link-reader", daemon=True)
         self._reader.start()
 
     @classmethod
-    def open(cls, device: str, on_key: KeyHandler | None = None, timeout: float = 10.0) -> "Link":
+    def open(
+        cls,
+        device: str,
+        on_key: KeyHandler | None = None,
+        timeout: float = 10.0,
+        on_caps: CapsHandler | None = None,
+    ) -> "Link":
         import serial  # pyserial; imported late so tests run without it
 
-        port = serial.Serial(device, BAUDRATE, timeout=0.2)
-        link = cls(port, on_key)
+        # exclusive: a second program on the same port would steal replies
+        port = serial.Serial(device, BAUDRATE, timeout=0.2, exclusive=True)
+        link = cls(port, on_key, on_caps)
         # Opening the port resets the Mega; wait for its greeting.
         if not link.wait_hello(timeout):
             link.close()
@@ -91,12 +103,19 @@ class Link:
                     log.exception("key handler failed")
         elif line in ("C0", "C1"):
             self.caps_lock = line == "C1"
+            if self._on_caps:
+                try:
+                    self._on_caps(self.caps_lock)
+                except Exception:
+                    log.exception("caps handler failed")
             log.debug("caps lock %s", "on" if self.caps_lock else "off")
         elif line.startswith("hello"):
             log.info("firmware: %s", line)
             self._hello.set()
         elif line.startswith("status"):
             self.status = dict(item.split("=", 1) for item in line.split()[1:] if "=" in item)
+        elif line.startswith(("scan ", "low ", "short ")):
+            self._info.append(line)
         else:
             log.debug("firmware says: %s", line)
 
@@ -148,6 +167,23 @@ class Link:
 
     def cancel(self) -> None:
         self.command("X")
+
+    def command_lines(self, line: str, timeout: float = 2.0) -> list[str]:
+        """Run a command and return the report lines it printed before ``ok``."""
+        self._info = []
+        self.command(line, timeout)
+        return list(self._info)
+
+    def scan_diag(self, ms: int = 500) -> dict[str, str]:
+        """Watch the typewriter's column strobes (firmware 3+)."""
+        lines = self.command_lines(f"S {int(ms)}", timeout=3.0 + ms / 1000)
+        if not lines:
+            raise LinkError("no scan report (firmware too old?)")
+        return dict(item.split("=", 1) for item in lines[-1].split()[1:] if "=" in item)
+
+    def wiring_test(self) -> list[str]:
+        """Electrical self test: "low <pin>" / "short <pin> <pin>" lines."""
+        return self.command_lines("W", timeout=3.0)
 
     def query_status(self) -> dict[str, str]:
         self.command("?")

@@ -1,0 +1,438 @@
+"""typewriter-test - check the wiring step by step.
+
+Talks to the Mega directly (stop typewriterd first) and walks through:
+
+  1. shorts    electrical self test of the wires (no key pressed)
+  2. scan      does the typewriter strobe all ten columns, in order?
+  3. keyboard  press keys on the keyboard, compare with what the Mega sees
+  4. print     the Mega types test keys, you type in what appeared on paper
+  5. led       caps lock LED and Morse
+
+Each step explains what is wrong, in terms of wires and Mega pins.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import queue
+import select
+import subprocess
+import sys
+import time
+
+from . import keymap
+from .link import Link, LinkError
+
+# --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
+MB_ROW_PINS = {0: 22, 1: 23, 2: 24, 3: 25, 6: 26, 7: 27, 8: 28, 9: 29}
+MB_COL_PINS = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 13, 8: 15, 9: 14}
+KB_ROW_PINS = {0: 37, 1: 36, 2: 35, 3: 34, 6: 33, 7: 32, 8: 31, 9: 30}
+KB_COL_PINS = {c: 49 - c for c in range(10)}
+
+PIN_NAMES: dict[int, str] = {}
+for _r, _p in MB_ROW_PINS.items():
+    PIN_NAMES[_p] = f"Mainboard R{_r}"
+for _c, _p in MB_COL_PINS.items():
+    PIN_NAMES[_p] = f"Mainboard L{_c}"
+for _r, _p in KB_ROW_PINS.items():
+    PIN_NAMES[_p] = f"Keyboard R{_r}"
+for _c, _p in KB_COL_PINS.items():
+    PIN_NAMES[_p] = f"Keyboard L{_c}"
+
+
+def pin(p: int) -> str:
+    return f"{PIN_NAMES.get(p, '?')} (D{p})"
+
+
+# Keys used by the tests: together they cover every row and every column
+# that has keys (column 6 has none).
+KEYBOARD_KEYS: list[tuple[str, keymap.Key]] = [
+    ("1", (0, 0)), ("2", (0, 1)), ("q", (1, 2)), ("z", (2, 3)), ("a", (3, 4)),
+    ("ö", (6, 5)), ("y", (7, 7)), ("m", (2, 8)), ("Space", (3, 9)), ("+", (8, 2)),
+    ("Backspace", (9, 2)),
+]  # fmt: skip
+PRINT_KEYS = ["1", "2", "q", "z", "a", "ö", "y", "m", "+"]
+
+_POS_TO_CHAR = {key: ch for ch, key in keymap.BASE.items() if ch != " "}
+
+
+def describe_key(key: keymap.Key) -> str:
+    name = _POS_TO_CHAR.get(key)
+    if key == keymap.SPACE:
+        name = "Space"
+    return f"R{key[0]}/L{key[1]}" + (f" ('{name}')" if name else "")
+
+
+# --- analysis (pure functions, unit tested) ----------------------------------
+def analyze_wiring(lines: list[str]) -> list[str]:
+    problems = []
+    for line in lines:
+        parts = line.split()
+        if parts[0] == "low":
+            p = int(parts[1])
+            problems.append(
+                f"{pin(p)} is low on its own: shorted to GND, a key is held, "
+                f"or (mainboard rows) the typewriter is off"
+            )
+        elif parts[0] == "short":
+            a, b = int(parts[1]), int(parts[2])
+            hint = ""
+            if PIN_NAMES.get(a, "").startswith("Keyboard R") and PIN_NAMES.get(b, "").startswith(
+                "Keyboard L"
+            ):
+                hint = " (or a key is held down)"
+            problems.append(f"{pin(a)} and {pin(b)} are connected{hint}")
+    return problems
+
+
+def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Returns (problems, information)."""
+    problems, info = [], []
+    counts = {c: int(scan.get(f"c{c}", "0")) for c in range(10)}
+    total = sum(counts.values())
+    ms = int(scan.get("ms", "0")) or 1
+    if total == 0:
+        return (
+            ["No column is strobed at all: typewriter switched off, or the mainboard "
+             "column wires (left connector) are not connected."],
+            [],
+        )
+    expected = max(counts.values())
+    for c, n in counts.items():
+        if n == 0:
+            optional = " (column 6 has no keys, but should still be strobed)" if c == 6 else ""
+            problems.append(f"{pin(MB_COL_PINS[c])} is never strobed: wire missing or on "
+                            f"the wrong pin{optional}")
+        elif n < expected * 0.8:
+            problems.append(f"{pin(MB_COL_PINS[c])} is strobed only {n}x instead of ~{expected}x: "
+                            f"loose contact?")
+    multi = int(scan.get("multi", "0"))
+    if multi:
+        problems.append(f"Several columns were low at the same time ({multi}x): two column "
+                        f"wires shorted, or the typewriter scans that way")
+    info.append(f"{expected * 1000 // ms} scans per second, strobe {scan.get('low_us')} µs, "
+                f"shortest gap to the next column {scan.get('gap_us')} µs")
+
+    order = [int(ch) for ch in scan.get("order", "")]
+    cycle = _cycle(order)
+    if cycle:
+        info.append("Strobe order: " + " ".join(f"L{c}" for c in cycle))
+        descending = [(cycle[0] - i) % 10 for i in range(len(cycle))]
+        if len(cycle) == 10 and cycle != descending:
+            start = cycle.index(9)
+            rotated = cycle[start:] + cycle[:start]
+            wrong = [(i, c) for i, c in zip(range(9, -1, -1), rotated) if i != c]
+            pairs = ", ".join(f"position of L{i} shows L{c}" for i, c in wrong)
+            problems.append(
+                "The typewriter strobes its columns from L9 down to L0; the Mega sees "
+                f"another order ({pairs}). Mainboard column wires are probably swapped."
+            )
+    return problems, info
+
+
+def _cycle(order: list[int]) -> list[int]:
+    """The repeating strobe sequence (one full scan) or [] if unclear."""
+    if len(order) < 12:
+        return []
+    first = order[0]
+    try:
+        n = order.index(first, 1)
+    except ValueError:
+        return []
+    return order[:n]
+
+
+def analyze_keys(results: list[tuple[str, keymap.Key, list[keymap.Key]]]) -> list[str]:
+    """results: (label, expected position, positions the Mega reported)."""
+    problems = []
+    for label, (er, ec), seen in results:
+        if not seen:
+            problems.append(
+                f"'{label}' (R{er}/L{ec}): nothing arrived. Check {pin(KB_ROW_PINS[er])} and "
+                f"{pin(KB_COL_PINS[ec])}"
+            )
+            continue
+        if len(seen) > 1:
+            problems.append(
+                f"'{label}': one press gave several keys "
+                f"{', '.join(describe_key(k) for k in seen)}: shorted keyboard wires?"
+            )
+        sr, sc = seen[0]
+        if sr != er:
+            problems.append(
+                f"'{label}': keyboard row R{er} should arrive on D{KB_ROW_PINS[er]}, "
+                f"but arrives on D{KB_ROW_PINS.get(sr, '?')} (R{sr}): row wires swapped"
+            )
+        if sc != ec:
+            problems.append(
+                f"'{label}': keyboard column L{ec} should arrive on D{KB_COL_PINS[ec]}, "
+                f"but arrives on D{KB_COL_PINS.get(sc, '?')} (L{sc}): column wires swapped"
+            )
+    return problems
+
+
+def analyze_printout(typed: str) -> list[str]:
+    expected = "".join(PRINT_KEYS)
+    spaces = typed.count(" ")
+    got = typed.replace(" ", "").strip()
+    problems = []
+    if spaces == 0 and len(got) > 1:
+        problems.append(
+            f"No spaces were printed: Space is R3/L9, check {pin(MB_COL_PINS[9])}"
+        )
+    if got == expected:
+        return problems
+    if len(got) != len(expected):
+        problems.append(
+            f"Expected {len(expected)} characters '{expected}', got {len(got)} '{got}': "
+            f"characters missing or extra (ghost keys?)"
+        )
+        return problems
+    odd = []
+    for want, have in zip(expected, got):
+        if want == have:
+            continue
+        er, ec = keymap.BASE[want]
+        if have not in keymap.BASE:
+            odd.append(want)
+            continue
+        sr, sc = keymap.BASE[have]
+        what = []
+        if sr != er:
+            what.append(f"row R{er} ({pin(MB_ROW_PINS[er])}) arrives as R{sr}")
+        if sc != ec:
+            what.append(f"column L{ec} ({pin(MB_COL_PINS[ec])}) arrives as L{sc}")
+        problems.append(f"'{want}' printed as '{have}': " + ", ".join(what))
+    if odd:
+        problems.append(
+            f"Unreadable or odd strikes for {', '.join(repr(c) for c in odd)}: the typewriter "
+            f"probably saw two keys at once. Look at the shorts and scan steps; if those are "
+            f"fine, it is a timing problem in the firmware."
+        )
+    return problems
+
+
+# --- interactive steps -------------------------------------------------------
+class Tester:
+    def __init__(self, link: Link, events: queue.Queue):
+        self.link = link
+        self.events = events
+        self.problems: list[str] = []
+
+    # helpers
+    def say(self, text: str = "") -> None:
+        print(text, flush=True)
+
+    def ask(self, question: str, answers: str = "yn") -> str:
+        while True:
+            reply = input(f"{question} [{'/'.join(answers)}] ").strip().lower()
+            if reply[:1] in answers:
+                return reply[:1]
+
+    def report(self, step: str, problems: list[str], info: list[str] = ()) -> None:
+        for line in info:
+            self.say(f"   {line}")
+        if problems:
+            for p in problems:
+                self.say(f"   ✗ {p}")
+            self.problems += [f"[{step}] {p}" for p in problems]
+        else:
+            self.say("   ✓ OK")
+
+    def drain(self) -> None:
+        while not self.events.empty():
+            self.events.get_nowait()
+
+    def wait_event(self, kinds: str, timeout: float) -> tuple[str, object] | None:
+        """Wait for a key or caps event; Enter on the terminal skips."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                kind, value = self.events.get(timeout=0.1)
+            except queue.Empty:
+                if sys.stdin in select.select([sys.stdin], [], [], 0)[0]:
+                    sys.stdin.readline()
+                    return None
+                continue
+            if kind in kinds:
+                return kind, value
+        return None
+
+    # steps
+    def step_shorts(self) -> None:
+        self.say("\n1) Wiring self test")
+        self.say("   Typewriter ON, do not touch the keyboard.")
+        input("   Press Enter to start...")
+        self.report("shorts", analyze_wiring(self.link.wiring_test()))
+
+    def step_scan(self) -> None:
+        self.say("\n2) Column strobes of the typewriter (mainboard, left connector)")
+        self.say("   Typewriter ON, do not touch the keyboard.")
+        input("   Press Enter to start...")
+        problems, info = analyze_scan(self.link.scan_diag(500))
+        self.report("scan", problems, info)
+
+    def step_keyboard(self) -> None:
+        self.say("\n3) Keyboard -> Mega")
+        self.say("   Press each key shown and release it. Nothing is typed meanwhile.")
+        self.say("   (Enter skips a key.)")
+        self.link.set_passthrough(False)
+        results = []
+        try:
+            for label, expected in KEYBOARD_KEYS:
+                self.drain()
+                self.say(f"   Press: {label}")
+                first = self.wait_event("D", 30)
+                if first is None:
+                    self.say("     skipped / nothing received")
+                    results.append((label, expected, []))
+                    continue
+                seen = [first[1]]
+                while (extra := self.wait_event("D", 0.3)) is not None:
+                    seen.append(extra[1])
+                status = "✓" if seen == [expected] else "✗"
+                self.say(f"     {status} Mega saw {', '.join(describe_key(k) for k in seen)}")
+                results.append((label, expected, seen))
+                time.sleep(0.3)
+        finally:
+            self.link.set_passthrough(True)
+        self.report("keyboard", analyze_keys(results))
+
+    def step_print(self) -> None:
+        self.say("\n4) Mega -> typewriter")
+        self.say("   Paper in, typewriter ON. The Mega will type:  " + " ".join(PRINT_KEYS))
+        input("   Press Enter to start...")
+        self.link.tap([keymap.RETURN], 400)
+        for i, ch in enumerate(PRINT_KEYS):
+            self.link.tap([keymap.BASE[ch]], 250)
+            if i < len(PRINT_KEYS) - 1:
+                self.link.tap([keymap.SPACE], 250)
+        self.link.tap([keymap.RETURN], 400)
+        self.say("   Type what is on the paper (letters as printed, '?' for odd strikes).")
+        self.say("   Expected: " + " ".join(PRINT_KEYS))
+        typed = input("   Printed:  ")
+        problems = analyze_printout(typed)
+
+        self.say("   Now Shift+e, which should print a capital E.")
+        input("   Press Enter...")
+        self.link.tap([keymap.SHIFT, keymap.BASE["e"]], 400)
+        reply = self.ask("   What happened? E printed / other character / beep", "eob")
+        if reply != "e":
+            problems.append(
+                "Shift+e did not print 'E'" + (" (beep: typewriter saw an invalid key "
+                                                "combination)" if reply == "b" else "")
+                + f". Shift is R8/L7: check {pin(MB_ROW_PINS[8])} and {pin(MB_COL_PINS[7])}"
+            )
+
+        self.say("   Now the key ← (R9/L0), which should move the carriage one step back.")
+        input("   Press Enter...")
+        self.link.tap([keymap.CURSOR_LEFT], 400)
+        if self.ask("   Did the carriage move back one step?") == "n":
+            problems.append(f"← (R9/L0) did nothing: check {pin(MB_ROW_PINS[9])}")
+        self.link.tap([keymap.RETURN], 400)
+        self.report("print", problems)
+
+    def step_led(self) -> None:
+        self.say("\n5) Caps lock LED")
+        problems = []
+        self.link.set_led("on")
+        if self.ask("   Is the caps lock LED on now?") == "n":
+            problems.append("LED does not light: check D39 -> 330 Ω -> keyboard R5, and that "
+                            "keyboard R4 is on GND")
+        self.link.set_led("off")
+        if self.ask("   Is it off now?") == "n":
+            problems.append("LED stays on: CAPS_LED_ON_LEVEL is probably the wrong way round")
+        self.link.set_led("auto")
+
+        self.say("   Press Caps Lock on the keyboard (Enter skips).")
+        self.drain()
+        event = self.wait_event("C", 20)
+        if event is None:
+            problems.append("No caps lock change seen on D38: check mainboard R5 -> D38 and the "
+                            "10 kΩ to GND (or the typewriter has no LED signal there)")
+        else:
+            lit = self.ask("   Does the LED show caps lock now?")
+            if lit == "n":
+                problems.append("Caps lock seen, but the LED does not follow: check D39 wiring")
+            self.say("   Press Caps Lock again to switch it off.")
+            self.wait_event("C", 20)
+
+        self.link.morse("test", 120)
+        if self.ask("   The LED blinks T-E-S-T in Morse (- . ... -). Seen it?") == "n":
+            problems.append("No Morse on the LED")
+        self.report("led", problems)
+
+
+STEPS = ["shorts", "scan", "keyboard", "print", "led"]
+
+
+def find_device() -> str:
+    found = sorted(glob.glob("/dev/serial/by-id/*Arduino*"))
+    return found[0] if found else "/dev/ttyACM0"
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description="Check the typewriter wiring step by step")
+    p.add_argument("steps", nargs="*", metavar="STEP",
+                   help=f"steps to run (default: all): {', '.join(STEPS)}")
+    p.add_argument("--device", default=None, help="serial port of the Mega (auto)")
+    a = p.parse_args(argv)
+    steps = a.steps or STEPS
+    unknown = [s for s in steps if s not in STEPS]
+    if unknown:
+        p.error(f"unknown step(s): {', '.join(unknown)}")
+
+    try:
+        active = subprocess.run(["systemctl", "is-active", "--quiet", "typewriterd"]).returncode
+    except FileNotFoundError:
+        active = 1
+    if active == 0:
+        sys.exit("typewriterd is running and holds the serial port. Stop it first:\n"
+                 "  sudo systemctl stop typewriterd")
+
+    events: queue.Queue = queue.Queue()
+    device = a.device or find_device()
+    print(f"Connecting to the Mega on {device} ...")
+    try:
+        link = Link.open(
+            device,
+            on_key=lambda down, key: events.put(("D" if down else "U", key)),
+            on_caps=lambda on: events.put(("C", on)),
+        )
+    except Exception as exc:
+        sys.exit(f"Cannot talk to the Mega: {exc}")
+
+    try:
+        status = link.query_status()
+        if int(status.get("fw", "0")) < 3:
+            sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
+                     f"one: cd firmware && pio run -t upload")
+        tester = Tester(link, events)
+        for step in steps:
+            try:
+                getattr(tester, f"step_{step}")()
+            except LinkError as exc:
+                tester.report(step, [f"serial link error: {exc}"])
+    except KeyboardInterrupt:
+        print("\nAborted.")
+        return
+    finally:
+        try:
+            link.set_passthrough(True)
+            link.set_led("auto")
+        except LinkError:
+            pass
+        link.close()
+
+    print("\n" + "=" * 70)
+    if tester.problems:
+        print("Problems found:")
+        for problem in tester.problems:
+            print(f" - {problem}")
+    else:
+        print("No problems found.")
+
+
+if __name__ == "__main__":
+    main()

@@ -77,12 +77,29 @@ the library `firmware/lib/TypewriterBridge`:
 | `CapsLed` | caps lock LED: mirror the typewriter, or switch it for the Pi |
 | `Morse` | blink Morse code on that LED |
 | `Protocol` | serial commands and events |
+| `WiringTest` | electrical self test of the wires (diagnostics) |
 | `Matrix.h` | shared definitions of the key matrix |
 
 After flashing, the typewriter must work normally again with its own
 keyboard – that is the first test, without any Pi software.
 
-### 3. Service on the Pi
+### 3. Check the wiring
+
+`typewriter-test` (installed in step 4, or run as
+`cd pi && python3 -m typewriter.wiringtest` before) walks through the wiring
+step by step and names the wires and Mega pins of every problem it finds:
+
+1. **shorts** – electrical self test of the wires (no key pressed)
+2. **scan** – does the typewriter strobe all ten mainboard columns, in order?
+3. **keyboard** – press the keys it asks for, it compares with what the Mega sees
+4. **print** – the Mega types test keys, you type in what appeared on paper
+5. **led** – caps lock LED and Morse
+
+Single steps can be run on their own, e.g. `typewriter-test scan print`.
+`typewriterd` must be stopped meanwhile (`sudo systemctl stop typewriterd`),
+because it holds the serial port.
+
+### 4. Service on the Pi
 
 ```bash
 cd pi && sudo ./install.sh --cups

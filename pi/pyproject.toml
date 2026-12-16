@@ -12,6 +12,7 @@ dependencies = ["pyserial>=3.4"]
 [project.scripts]
 typewriterd = "typewriter.daemon:main"
 typewriter-print = "typewriter.cli:main"
+typewriter-test = "typewriter.wiringtest:main"
 
 [tool.setuptools]
 packages = ["typewriter"]

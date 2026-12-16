@@ -7,6 +7,7 @@ from typewriter.daemon import Config, JobServer, Typewriter
 from typewriter.link import Link, LinkError, morse_text
 from typewriter.sim import FakeMega
 from typewriter.text import decode, prepare
+from typewriter import wiringtest as wt
 
 
 class KeymapTest(unittest.TestCase):
@@ -101,6 +102,66 @@ class LedTest(unittest.TestCase):
         fake.caps(True)
         link.command("?")
         self.assertTrue(link.caps_lock)
+        link.close()
+
+
+class WiringTestAnalysis(unittest.TestCase):
+    def test_wiring_findings(self):
+        problems = wt.analyze_wiring(["low 30", "short 22 23", "short 37 49"])
+        self.assertIn("Keyboard R9 (D30)", problems[0])
+        self.assertIn("Mainboard R0 (D22) and Mainboard R1 (D23)", problems[1])
+        self.assertIn("key is held", problems[2])
+
+    def scan(self, order, **counts):
+        data = {"ms": "500", "multi": "0", "low_us": "200-200", "gap_us": "5", "order": order}
+        data.update({f"c{c}": "40" for c in range(10)})
+        data.update({k: str(v) for k, v in counts.items()})
+        return data
+
+    def test_scan_ok(self):
+        problems, info = wt.analyze_scan(self.scan("9876543210" * 4))
+        self.assertEqual(problems, [])
+        self.assertIn("L9 L8 L7", info[1])
+
+    def test_scan_problems(self):
+        self.assertIn("switched off", wt.analyze_scan(self.scan("", **{f"c{c}": 0 for c in range(10)}))[0][0])
+        problems, _ = wt.analyze_scan(self.scan("9876543201" * 4))
+        self.assertIn("position of L1 shows L0", problems[0])
+        problems, _ = wt.analyze_scan(self.scan("987654321" * 4, c0=0))
+        self.assertIn("Mainboard L0 (D53) is never strobed", problems[0])
+
+    def test_keys(self):
+        self.assertEqual(wt.analyze_keys([("q", (1, 2), [(1, 2)])]), [])
+        problems = wt.analyze_keys([("q", (1, 2), [(2, 2)]), ("1", (0, 0), [])])
+        self.assertIn("row R1 should arrive on D36, but arrives on D35", problems[0])
+        self.assertIn("nothing arrived", problems[1])
+        self.assertIn("several keys", wt.analyze_keys([("e", (0, 3), [(0, 3), (0, 2)])])[0])
+
+    def test_printout(self):
+        self.assertEqual(wt.analyze_printout("1 2 q z a ö y m +"), [])
+        problems = wt.analyze_printout("1 2 q z a ö y m ?")
+        self.assertIn("odd strikes", problems[0])
+        problems = wt.analyze_printout("1 2 1 z a ö y m +")
+        self.assertIn("row R1", problems[0])
+        self.assertIn("No spaces", wt.analyze_printout("12qzaöym+")[0])
+
+    def test_keys_cover_matrix(self):
+        rows = {key[0] for _, key in wt.KEYBOARD_KEYS}
+        cols = {key[1] for _, key in wt.KEYBOARD_KEYS}
+        self.assertEqual(rows, set(wt.KB_ROW_PINS))
+        self.assertEqual(cols, set(range(10)) - {6})
+
+    def test_link_reports(self):
+        fake = FakeMega()
+        fake.wiring_findings = ["short 22 23"]
+        link = Link(fake)
+        self.assertEqual(link.wiring_test(), ["short 22 23"])
+        self.assertEqual(link.scan_diag(500)["c0"], "40")
+        caps = []
+        link._on_caps = caps.append
+        fake.caps(True)
+        link.command("?")
+        self.assertEqual(caps, [True])
         link.close()
 
 

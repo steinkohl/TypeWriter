@@ -8,7 +8,7 @@
 
 #include <Arduino.h>
 
-#define FW_VERSION "2"
+#define FW_VERSION "3"
 #define BAUDRATE 115200
 
 namespace Protocol {

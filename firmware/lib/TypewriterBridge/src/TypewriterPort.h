@@ -3,7 +3,9 @@
  * keyboard.
  *
  * Whenever the typewriter strobes a column low, the rows of all "pressed"
- * keys of that column are pulled low (open drain, like a real switch).
+ * keys of that column are driven low, all other rows are driven high (like
+ * the original build; a released row must rise before the typewriter looks
+ * at the next column).
  * "Pressed" is the physical keyboard (if passthrough is on) OR'ed with the
  * keys injected by the Pi. This happens in a pin change interrupt, so it is
  * fast enough for the 200 us strobes no matter what the main loop does.
@@ -33,5 +35,19 @@ void commit();
 void watchColumn(uint8_t col);
 void watchOff();
 uint8_t watchHits();
+
+/* Scan diagnostics: what the typewriter does on its column lines */
+struct ScanDiag {
+	uint16_t count[NUM_COLS];	/* strobes seen per column */
+	uint8_t order[40];			/* columns in the order they were strobed */
+	uint8_t orderLen;
+	uint16_t multi;				/* times more than one column was low */
+	uint16_t minLowUs;			/* shortest / longest strobe */
+	uint16_t maxLowUs;
+	uint16_t minGapUs;			/* shortest time from a release to the next strobe */
+};
+
+/* Watch the column lines for ms milliseconds (blocks meanwhile) */
+ScanDiag scanDiag(uint16_t ms);
 
 }

@@ -82,8 +82,10 @@ Mega is connected to the two keyboard connectors of the mainboard.
   2560 R3 the LED hangs behind a buffer (op-amp) and does not load the pin.
   On clones with an unbuffered LED, check that column 7 still works; if not,
   remove the LED's series resistor.
-- Towards the typewriter the Mega behaves like a switch (open drain): it only
-  pulls rows to ground or releases them, it never actively drives 5 V.
+- Towards the typewriter the rows are driven push-pull, like in the original
+  build: low for a pressed key, actively high otherwise. Merely releasing a
+  row (open drain) was too slow: the typewriter still saw the key when it
+  moved on to the next column, i.e. two keys at once.
 - 5 V logic on the mainboard is assumed (the previous build ran that way). If
   in doubt, measure a column pin first.
 - The Mega is powered via USB from the Pi. The Pi 5 itself has **no** direct

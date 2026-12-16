@@ -14,6 +14,7 @@ id typewriter >/dev/null 2>&1 || useradd --system --groups dialout --no-create-h
 python3 -m venv /opt/typewriter/venv
 /opt/typewriter/venv/bin/pip install --upgrade .
 ln -sf /opt/typewriter/venv/bin/typewriter-print /usr/local/bin/typewriter-print
+ln -sf /opt/typewriter/venv/bin/typewriter-test /usr/local/bin/typewriter-test
 
 if [ ! -e /etc/default/typewriterd ]; then
 	device=$(ls /dev/serial/by-id/*Arduino* 2>/dev/null | head -n 1 || true)

@@ -5,6 +5,7 @@
 #include "Morse.h"
 #include "Tapper.h"
 #include "TypewriterPort.h"
+#include "WiringTest.h"
 
 #define DEFAULT_GAP_MS 75
 
@@ -139,6 +140,54 @@ void cmdMorse(const char *p)
 	ok();						/* answered at once; blinking goes on */
 }
 
+/* S [ms]: watch the typewriter's column strobes for a while (diagnostics) */
+void cmdScan(const char *p)
+{
+	int ms = atoi(skipSpaces(p));
+	if (ms <= 0) {
+		ms = 300;
+	}
+	if (ms > 2000 || Tapper::busy()) {
+		Serial.println(F("err arg"));
+		return;
+	}
+	TypewriterPort::ScanDiag d = TypewriterPort::scanDiag(ms);
+
+	Serial.print(F("scan ms="));
+	Serial.print(ms);
+	for (uint8_t c = 0; c < NUM_COLS; c++) {
+		Serial.print(F(" c"));
+		Serial.print(c);
+		Serial.print('=');
+		Serial.print(d.count[c]);
+	}
+	Serial.print(F(" multi="));
+	Serial.print(d.multi);
+	Serial.print(F(" low_us="));
+	Serial.print(d.minLowUs == 65535 ? 0 : d.minLowUs);
+	Serial.print('-');
+	Serial.print(d.maxLowUs);
+	Serial.print(F(" gap_us="));
+	Serial.print(d.minGapUs == 65535 ? -1 : (long) d.minGapUs);
+	Serial.print(F(" order="));
+	for (uint8_t i = 0; i < d.orderLen; i++) {
+		Serial.print(d.order[i]);
+	}
+	Serial.println();
+	ok();
+}
+
+/* W: electrical self test of the wiring (no key may be pressed) */
+void cmdWiring()
+{
+	if (Tapper::busy()) {
+		Serial.println(F("err busy"));
+		return;
+	}
+	WiringTest::run(Serial);
+	ok();
+}
+
 void cmdStatus()
 {
 	static const char modes[] = "A01";
@@ -182,6 +231,12 @@ void handleLine(const char *p)
 		break;
 	case 'M':
 		cmdMorse(p + 1);
+		break;
+	case 'S':
+		cmdScan(p + 1);
+		break;
+	case 'W':
+		cmdWiring();
 		break;
 	case '?':
 		cmdStatus();

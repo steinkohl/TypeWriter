@@ -6,7 +6,14 @@
 namespace {
 
 /* ---- shared with the interrupt handler ---- */
-volatile uint8_t matrix[NUM_COLS];	/* what the typewriter shall see */
+/*
+ * What the typewriter shall see, prepared for a fast lookup: the rows for
+ * any combination of strobed columns 0..3 / 4..7, and columns 8 and 9.
+ */
+volatile uint8_t rowsLo[16];
+volatile uint8_t rowsHi[16];
+volatile uint8_t rows8;
+volatile uint8_t rows9;
 volatile uint16_t prevCols;			/* columns strobed at the last interrupt */
 volatile uint16_t watchMask;		/* column whose strobes are counted */
 volatile uint8_t watchArmed;
@@ -17,32 +24,35 @@ uint8_t physical[NUM_COLS];
 uint8_t injected[NUM_COLS];
 bool passthroughOn = true;
 
+/* Strobed columns, bit c = column c (active low on the wires) */
+inline uint16_t strobedColumns()
+{
+	return (uint8_t) ~PINB | ((uint16_t) (~PINJ & 0x03) << 8);
+}
+
 /*
  * Mirror the matrix to the row lines for the currently strobed column(s).
  * Runs in the pin change interrupts and, with interrupts disabled, whenever
- * the matrix changed.
+ * the matrix changed. Kept short: the typewriter samples the rows soon
+ * after it switches to the next column.
  */
-inline void mirror()
+inline __attribute__((always_inline)) void mirror()
 {
 	uint8_t lo = ~PINB;					/* cols 0..7, active low */
 	uint8_t hi = ~PINJ & 0x03;			/* cols 8, 9 */
-	uint8_t rows = 0;
+	uint8_t rows = rowsLo[lo & 0x0F] | rowsHi[__builtin_avr_swap(lo) & 0x0F];
 
-	if (lo) {
-		for (uint8_t c = 0; c < 8; c++) {
-			if (lo & _BV(c)) {
-				rows |= matrix[c];
-			}
-		}
-	}
 	if (hi & 0x01) {
-		rows |= matrix[8];
+		rows |= rows8;
 	}
 	if (hi & 0x02) {
-		rows |= matrix[9];
+		rows |= rows9;
 	}
-	/* PORTA is always 0: output = pulled low, input = released */
-	DDRA = rows;
+	/*
+	 * Push-pull like the original build: pressed rows are driven low,
+	 * all others actively high, so a released row rises at once.
+	 */
+	PORTA = ~rows;
 
 	uint16_t now = lo | ((uint16_t) hi << 8);
 	if (watchMask) {
@@ -65,18 +75,15 @@ ISR(PCINT0_vect)
 	mirror();
 }
 
-ISR(PCINT1_vect)
-{
-	mirror();
-}
+ISR(PCINT1_vect, ISR_ALIASOF(PCINT0_vect));
 
 namespace TypewriterPort {
 
 void begin()
 {
-	/* rows: open drain, released */
-	PORTA = 0;
-	DDRA = 0;
+	/* rows: outputs, released = high */
+	PORTA = 0xFF;
+	DDRA = 0xFF;
 	/* columns: inputs with pull-up */
 	DDRB = 0;
 	PORTB = 0xFF;
@@ -120,11 +127,29 @@ bool passthrough()
 
 void commit()
 {
+	uint8_t m[NUM_COLS];
+	for (uint8_t c = 0; c < NUM_COLS; c++) {
+		m[c] = injected[c] | (passthroughOn ? physical[c] : 0);
+	}
+	uint8_t lo[16], hi[16];
+	for (uint8_t i = 0; i < 16; i++) {
+		lo[i] = hi[i] = 0;
+		for (uint8_t b = 0; b < 4; b++) {
+			if (i & _BV(b)) {
+				lo[i] |= m[b];
+				hi[i] |= m[b + 4];
+			}
+		}
+	}
+
 	uint8_t sreg = SREG;
 	cli();
-	for (uint8_t c = 0; c < NUM_COLS; c++) {
-		matrix[c] = injected[c] | (passthroughOn ? physical[c] : 0);
+	for (uint8_t i = 0; i < 16; i++) {
+		rowsLo[i] = lo[i];
+		rowsHi[i] = hi[i];
 	}
+	rows8 = m[8];
+	rows9 = m[9];
 	mirror();
 	SREG = sreg;
 }
@@ -150,6 +175,66 @@ void watchOff()
 uint8_t watchHits()
 {
 	return hits;
+}
+
+ScanDiag scanDiag(uint16_t ms)
+{
+	/*
+	 * Polls the column lines in a tight loop instead of measuring in the
+	 * interrupt, so the interrupt stays as short as possible. The poll
+	 * loop takes a few microseconds; strobes are much longer.
+	 */
+	ScanDiag d;
+	memset(&d, 0, sizeof(d));
+	d.minLowUs = 65535;
+	d.minGapUs = 65535;
+	unsigned long lowSince[NUM_COLS] = { 0 };
+	unsigned long lastRelease = 0;
+	uint16_t prev = strobedColumns();
+	unsigned long start = millis();
+
+	while (millis() - start < ms) {
+		uint16_t now = strobedColumns();
+		if (now == prev) {
+			continue;
+		}
+		unsigned long t = micros();
+		uint16_t fell = now & ~prev;
+		uint16_t rose = prev & ~now;
+		for (uint8_t c = 0; c < NUM_COLS; c++) {
+			uint16_t bit = (uint16_t) 1 << c;
+			if ((rose & bit) && lowSince[c]) {
+				unsigned long w = t - lowSince[c];
+				if (w < d.minLowUs) {
+					d.minLowUs = w;
+				}
+				if (w > d.maxLowUs) {
+					d.maxLowUs = w > 65535 ? 65535 : w;
+				}
+				lastRelease = t;
+			}
+		}
+		for (uint8_t c = 0; c < NUM_COLS; c++) {
+			uint16_t bit = (uint16_t) 1 << c;
+			if (fell & bit) {
+				lowSince[c] = t;
+				if (d.count[c] < 65535) {
+					d.count[c]++;
+				}
+				if (d.orderLen < sizeof(d.order)) {
+					d.order[d.orderLen++] = c;
+				}
+				if (lastRelease && t - lastRelease < d.minGapUs) {
+					d.minGapUs = t - lastRelease;
+				}
+			}
+		}
+		if (now & (now - 1)) {
+			d.multi++;			/* more than one column low */
+		}
+		prev = now;
+	}
+	return d;
 }
 
 }
