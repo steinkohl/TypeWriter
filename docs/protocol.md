@@ -15,7 +15,9 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 | `P 0` / `P 1` | Physical keyboard passthrough off/on (on after reset). |
 | `H <n>` | Number of typewriter scan cycles a key is held (1–50, default 2). |
 | `X` | Cancel: release all keys pressed by the Pi. |
-| `?` | Status: `status fw=1 passthrough=1 scans=2 busy=0`, then `ok`. |
+| `L A` / `L 0` / `L 1` | Caps lock LED: automatic (mirrors the typewriter, default), off, on. |
+| `M [unit_ms] <text>` | Blink `<text>` as Morse code on the caps lock LED (A–Z, 0–9, spaces; max. 60 characters). `unit_ms` is the length of a dot (20–2000, default 120). Answers `ok` at once; blinking runs alongside taps. A new `M` replaces a running message, `M` alone stops it. Afterwards the LED returns to its `L` mode. |
+| `?` | Status: `status fw=2 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0`, then `ok`. |
 
 ## Mega → Pi
 
@@ -26,6 +28,7 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 | `err <reason>` | `noscan` (typewriter is not scanning the keyboard – switched off?), `busy`, `keys`, `row`, `arg`, `cmd`, `long` |
 | `D<row><col>` | key of the physical keyboard pressed (sent at any time, also with `P 0`) |
 | `U<row><col>` | key released |
+| `C1` / `C0` | the typewriter switched its caps lock LED on / off |
 
 ## Trying it by hand
 
@@ -33,4 +36,5 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 cd firmware && pio device monitor
 ```
 
-Then type e.g. `T 03`: the typewriter types an "e".
+Then type e.g. `T 03`: the typewriter types an "e". `M SOS` blinks SOS on
+the caps lock LED.

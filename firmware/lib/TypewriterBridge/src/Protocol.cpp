@@ -1,6 +1,8 @@
 #include "Protocol.h"
 
+#include "CapsLed.h"
 #include "Matrix.h"
+#include "Morse.h"
 #include "Tapper.h"
 #include "TypewriterPort.h"
 
@@ -8,7 +10,7 @@
 
 namespace {
 
-char line[40];
+char line[72];
 uint8_t lineLen;
 bool lineOverflow;
 
@@ -88,14 +90,71 @@ void cmdHoldScans(const char *p)
 	ok();
 }
 
+/* L A|0|1: caps lock LED automatic (mirrors the typewriter), off, on */
+void cmdLed(const char *p)
+{
+	p = skipSpaces(p);
+	switch (*p) {
+	case 'A':
+		CapsLed::setMode(CapsLed::AUTO);
+		break;
+	case '0':
+		CapsLed::setMode(CapsLed::OFF);
+		break;
+	case '1':
+		CapsLed::setMode(CapsLed::ON);
+		break;
+	default:
+		Serial.println(F("err arg"));
+		return;
+	}
+	ok();
+}
+
+/* M [unit_ms] <text>: blink text as Morse code; "M" alone stops */
+void cmdMorse(const char *p)
+{
+	p = skipSpaces(p);
+	uint16_t unit = 0;
+	if (isDigitChar(*p)) {
+		/* a leading number is the unit only if text follows it */
+		const char *q = p;
+		while (isDigitChar(*q)) {
+			q++;
+		}
+		if (*q == ' ') {
+			unit = atoi(p);
+			if (unit < 20 || unit > 2000) {
+				Serial.println(F("err arg"));
+				return;
+			}
+			p = skipSpaces(q);
+		}
+	}
+	if (*p) {
+		Morse::start(p, unit);
+	} else {
+		Morse::stop();
+	}
+	ok();						/* answered at once; blinking goes on */
+}
+
 void cmdStatus()
 {
+	static const char modes[] = "A01";
+
 	Serial.print(F("status fw=" FW_VERSION " passthrough="));
 	Serial.print(TypewriterPort::passthrough()? 1 : 0);
 	Serial.print(F(" scans="));
 	Serial.print(Tapper::holdScans());
 	Serial.print(F(" busy="));
-	Serial.println(Tapper::busy()? 1 : 0);
+	Serial.print(Tapper::busy()? 1 : 0);
+	Serial.print(F(" led="));
+	Serial.print(modes[CapsLed::mode()]);
+	Serial.print(F(" morse="));
+	Serial.print(Morse::busy()? 1 : 0);
+	Serial.print(F(" caps="));
+	Serial.println(CapsLed::capsLock()? 1 : 0);
 	ok();
 }
 
@@ -117,6 +176,12 @@ void handleLine(const char *p)
 	case 'X':					/* cancel: release all injected keys */
 		Tapper::abort();
 		ok();
+		break;
+	case 'L':
+		cmdLed(p + 1);
+		break;
+	case 'M':
+		cmdMorse(p + 1);
 		break;
 	case '?':
 		cmdStatus();
@@ -164,6 +229,8 @@ void begin()
 void poll()
 {
 	readSerial();
+	Morse::poll();
+	CapsLed::poll();
 
 	switch (Tapper::poll()) {
 	case Tapper::DONE:
@@ -182,6 +249,11 @@ void reportKey(bool down, uint8_t row, uint8_t col)
 	Serial.print(down ? 'D' : 'U');
 	Serial.print((char) ('0' + row));
 	Serial.println((char) ('0' + col));
+}
+
+void reportCaps(bool on)
+{
+	Serial.println(on ? F("C1") : F("C0"));
 }
 
 }

@@ -17,6 +17,8 @@
  *   KeyboardScanner scans the physical keyboard
  *   TypewriterPort  plays keyboard towards the typewriter
  *   Tapper          presses keys on behalf of the Pi
+ *   CapsLed         caps lock LED (mirrored, or switched by the Pi)
+ *   Morse           blinks Morse code on that LED
  *   Protocol        serial commands and events (docs/protocol.md)
  *
  * Wiring: docs/wiring.md
@@ -24,6 +26,7 @@
 
 #include <Arduino.h>
 
+#include <CapsLed.h>
 #include <KeyboardScanner.h>
 #include <Protocol.h>
 #include <TypewriterPort.h>
@@ -41,6 +44,7 @@ void setup()
 {
 	TypewriterPort::begin();
 	KeyboardScanner::begin(Protocol::reportKey);
+	CapsLed::begin(Protocol::reportCaps);
 	Protocol::begin();
 }
 

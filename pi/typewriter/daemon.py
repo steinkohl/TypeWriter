@@ -41,6 +41,12 @@ class Config:
     hold_scans: int = 2
     leading_newline: bool = True
     simulate: bool = False
+    # Morse code on the caps lock LED ("" = silent)
+    morse_unit_ms: int = 120
+    morse_on_connect: str = "HI"
+    morse_on_done: str = ""
+    morse_on_cancel: str = "SOS"
+    morse_on_error: str = ""
 
 
 class JobCancelled(Exception):
@@ -87,9 +93,11 @@ class Typewriter:
                 self._print(text)
             except JobCancelled:
                 log.warning("job cancelled from the keyboard")
+                self.morse(self.config.morse_on_cancel)
             except LinkError as exc:
                 log.error("job aborted: %s", exc)
-                self._drop_link()
+                if not self.morse(self.config.morse_on_error):
+                    self._drop_link()  # link itself is broken, reconnect
             finally:
                 self._jobs.task_done()
         self._drop_link()
@@ -116,12 +124,27 @@ class Typewriter:
             return None
         log.info("connected to the Mega")
         self._link = link
+        self.morse(self.config.morse_on_connect)
         return link
 
     def _drop_link(self) -> None:
         if self._link:
             self._link.close()
             self._link = None
+
+    def morse(self, text: str) -> bool:
+        """Blink text on the caps lock LED; True if the Mega answered."""
+        if not self._link:
+            return False
+        try:
+            if text:
+                self._link.morse(text, self.config.morse_unit_ms)
+            else:
+                self._link.query_status()
+            return True
+        except LinkError as exc:
+            log.debug("morse failed: %s", exc)
+            return False
 
     def _on_key(self, down: bool, key: keymap.Key) -> None:
         log.debug("key %s %s", "down" if down else "up", key)
@@ -162,6 +185,7 @@ class Typewriter:
             except LinkError:
                 pass
         log.info("job done in %.0f s", time.monotonic() - started)
+        self.morse(cfg.morse_on_done)
 
 
 class _JobHandler(socketserver.BaseRequestHandler):
@@ -212,6 +236,15 @@ def parse_args(argv=None) -> Config:
                    help="typewriter scan cycles a key is held (%(default)s)")
     p.add_argument("--no-leading-newline", action="store_true",
                    help="do not start a job with a carriage return")
+    p.add_argument("--morse-unit", type=int, default=d.morse_unit_ms, metavar="MS",
+                   help="length of a Morse dot on the caps lock LED (%(default)s)")
+    for event, help_text in (("connect", "after connecting to the Mega"),
+                             ("done", "after a finished job"),
+                             ("cancel", "after a job was cancelled"),
+                             ("error", "after a job failed, e.g. typewriter off")):
+        attr = f"morse_on_{event}"
+        p.add_argument(f"--morse-on-{event}", default=getattr(d, attr), metavar="TEXT",
+                       help=f"Morse this on the LED {help_text} ('%(default)s', '' = off)")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -224,6 +257,9 @@ def parse_args(argv=None) -> Config:
         device=a.device, host=a.host, port=a.port, width=a.width, key_gap_ms=a.key_gap,
         return_gap_ms=a.return_gap, return_gap_per_col_ms=a.return_gap_per_col,
         hold_scans=a.hold_scans, leading_newline=not a.no_leading_newline, simulate=a.simulate,
+        morse_unit_ms=a.morse_unit, morse_on_connect=a.morse_on_connect,
+        morse_on_done=a.morse_on_done, morse_on_cancel=a.morse_on_cancel,
+        morse_on_error=a.morse_on_error,
     )
 
 

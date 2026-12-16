@@ -35,6 +35,9 @@ in [docs/protocol.md](docs/protocol.md).
   **Pressing the Code key cancels the job.**
 - If the typewriter is switched off, the Mega notices (`err noscan`) and the
   job is dropped instead of being typed into the void.
+- The caps lock LED normally shows caps lock, but can also **blink Morse
+  code**: "HI" when the Pi connects, "SOS" when a job is cancelled. See
+  [Morse code on the caps lock LED](#morse-code-on-the-caps-lock-led).
 
 ## Setup
 
@@ -69,6 +72,8 @@ the library `firmware/lib/TypewriterBridge`:
 | `KeyboardScanner` | scan and debounce the physical keyboard |
 | `TypewriterPort` | emulate the keyboard towards the typewriter (interrupt) |
 | `Tapper` | press keys on behalf of the Pi |
+| `CapsLed` | caps lock LED: mirror the typewriter, or switch it for the Pi |
+| `Morse` | blink Morse code on that LED |
 | `Protocol` | serial commands and events |
 | `Matrix.h` | shared definitions of the key matrix |
 
@@ -126,6 +131,26 @@ dead key. These control characters are also allowed in the text:
 | 0x0F | underline on/off |
 | 0x11 | automatic line feed |
 | 0x12 / 0x13 | set left / right margin |
+
+## Morse code on the caps lock LED
+
+The caps lock LED is routed through the Mega (see
+[docs/wiring.md](docs/wiring.md)), so besides showing caps lock it can blink
+Morse code. The firmware does the timing itself, so blinking runs while the
+typewriter is printing.
+
+`typewriterd` morses on these events (`''` switches one off):
+
+| Option | Default | When |
+|--------|---------|------|
+| `--morse-on-connect` | `HI` | after connecting to the Mega |
+| `--morse-on-done` | – | after a finished job |
+| `--morse-on-cancel` | `SOS` | after a job was cancelled with the Code key |
+| `--morse-on-error` | – | after a job failed, e.g. typewriter switched off |
+| `--morse-unit` | `120` | length of a dot in ms (120 ms ≈ 10 words per minute) |
+
+Text is reduced to A–Z, 0–9 and spaces (ä → AE, ß → SS, other characters are
+dropped). From Python: `Link.morse("hello")` and `Link.set_led("auto"|"on"|"off")`.
 
 ## Testing without hardware
 

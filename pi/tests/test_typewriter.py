@@ -4,7 +4,7 @@ import unittest
 
 from typewriter import keymap
 from typewriter.daemon import Config, JobServer, Typewriter
-from typewriter.link import Link, LinkError
+from typewriter.link import Link, LinkError, morse_text
 from typewriter.sim import FakeMega
 from typewriter.text import decode, prepare
 
@@ -82,10 +82,34 @@ class LinkTest(unittest.TestCase):
         link.close()
 
 
+class LedTest(unittest.TestCase):
+    def test_morse_text(self):
+        self.assertEqual(morse_text("Grüße, Welt!"), "GRUESSE WELT")
+        self.assertEqual(morse_text("  Ça va? 42 "), "CA VA 42")
+        self.assertEqual(morse_text("€€"), "")
+        self.assertEqual(len(morse_text("x" * 100)), 60)
+
+    def test_commands_and_caps_event(self):
+        fake = FakeMega()
+        link = Link(fake)
+        link.morse("sos", 80)
+        link.morse("hi")
+        link.morse("")
+        link.set_led("on")
+        self.assertEqual(fake.commands, ["M 80 SOS", "M HI", "M", "L 1"])
+        self.assertEqual(fake.led, "1")
+        fake.caps(True)
+        link.command("?")
+        self.assertTrue(link.caps_lock)
+        link.close()
+
+
 class DaemonTest(unittest.TestCase):
     def setUp(self):
         self.fake = FakeMega()
-        self.tw = Typewriter(Config(key_gap_ms=1, return_gap_ms=3, width=30), self.fake)
+        self.tw = Typewriter(
+            Config(key_gap_ms=1, return_gap_ms=3, width=30, morse_on_done="ok"), self.fake
+        )
         self.worker = threading.Thread(target=self.tw.run, daemon=True)
         self.worker.start()
 
@@ -101,6 +125,7 @@ class DaemonTest(unittest.TestCase):
         self.assertIn("P 0", self.fake.commands)
         self.assertEqual(self.fake.gaps[0], 3)   # return
         self.assertEqual(self.fake.gaps[1], 1)   # ordinary key
+        self.assertEqual(self.fake.morsed, ["120 HI", "120 OK"])  # connect, done
 
     def test_job_over_tcp(self):
         server = JobServer(("127.0.0.1", 0), self.tw)
@@ -132,12 +157,15 @@ class DaemonTest(unittest.TestCase):
         self.tw.wait_idle()
         self.assertLess(len(self.fake.typed), 25)
         self.assertTrue(self.fake.passthrough)
+        self.assertEqual(self.fake.morsed[-1], "120 SOS")
 
     def test_typewriter_off(self):
         self.fake.scanning = False
         self.tw.submit(b"abc")
         self.tw.wait_idle()
         self.assertEqual(self.fake.text, "")
+        # the link itself is fine: no reconnect (which would reset the Mega)
+        self.assertIsNotNone(self.tw._link)
 
 
 if __name__ == "__main__":

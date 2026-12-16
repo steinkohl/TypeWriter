@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
+import unicodedata
 from typing import Callable, Iterable
 
 from .keymap import Key
@@ -12,11 +14,24 @@ from .keymap import Key
 log = logging.getLogger(__name__)
 
 BAUDRATE = 115200
+MORSE_MAX_TEXT = 60
+LED_MODES = {"auto": "A", "off": "0", "on": "1"}
 KeyHandler = Callable[[bool, Key], None]
 
 
 class LinkError(Exception):
     pass
+
+
+def morse_text(text: str) -> str:
+    """Reduce text to what the firmware can blink: A-Z, 0-9 and spaces."""
+    for umlaut, spelled in (("Ä", "AE"), ("Ö", "OE"), ("Ü", "UE"), ("ß", "SS")):
+        text = text.replace(umlaut, spelled).replace(umlaut.lower(), spelled)
+    text = "".join(
+        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
+    ).upper()
+    text = re.sub(r"[^A-Z0-9]+", " ", text).strip()
+    return text[:MORSE_MAX_TEXT].rstrip()
 
 
 class Link:
@@ -34,6 +49,7 @@ class Link:
         self._lock = threading.Lock()
         self._closed = False
         self.status: dict[str, str] = {}
+        self.caps_lock: bool | None = None  # as shown by the typewriter's LED
         self._reader = threading.Thread(target=self._read_loop, name="link-reader", daemon=True)
         self._reader.start()
 
@@ -73,6 +89,9 @@ class Link:
                     self._on_key(line[0] == "D", (int(line[1]), int(line[2])))
                 except Exception:
                     log.exception("key handler failed")
+        elif line in ("C0", "C1"):
+            self.caps_lock = line == "C1"
+            log.debug("caps lock %s", "on" if self.caps_lock else "off")
         elif line.startswith("hello"):
             log.info("firmware: %s", line)
             self._hello.set()
@@ -110,6 +129,22 @@ class Link:
 
     def set_hold_scans(self, scans: int) -> None:
         self.command(f"H {scans}")
+
+    def set_led(self, mode: str) -> None:
+        """Caps lock LED: "auto" (mirrors the typewriter), "on" or "off"."""
+        self.command(f"L {LED_MODES[mode]}")
+
+    def morse(self, text: str, unit_ms: int = 0) -> None:
+        """Blink text as Morse code on the caps lock LED (returns at once).
+
+        Empty text stops a running message. ``unit_ms`` is the length of a
+        dot (0: firmware default).
+        """
+        text = morse_text(text)
+        if text and unit_ms:
+            self.command(f"M {int(unit_ms)} {text}")
+        else:
+            self.command(f"M {text}".rstrip())
 
     def cancel(self) -> None:
         self.command("X")

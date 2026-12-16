@@ -39,6 +39,8 @@ class FakeMega:
         self.scanning = scanning  # False: typewriter switched off
         self.passthrough = True
         self.hold_scans = 2
+        self.led = "A"
+        self.morsed: list[str] = []
         self.typed: list[str] = []
         self.commands: list[str] = []
         self.gaps: list[int] = []
@@ -65,6 +67,10 @@ class FakeMega:
         """Simulate a key of the physical keyboard."""
         self._say(f"{'D' if down else 'U'}{key[0]}{key[1]}")
 
+    def caps(self, on: bool) -> None:
+        """Simulate the typewriter switching its caps lock LED."""
+        self._say("C1" if on else "C0")
+
     @property
     def text(self) -> str:
         return "".join(self.typed)
@@ -85,6 +91,15 @@ class FakeMega:
             self._say("ok")
         elif cmd == "H" and arg.isdigit() and 1 <= int(arg) <= 50:
             self.hold_scans = int(arg)
+            self._say("ok")
+        elif cmd == "L" and arg in ("A", "0", "1"):
+            self.led = arg
+            self._say("ok")
+        elif cmd == "M":
+            self.morsed.append(arg)
+            if self._echo and arg:
+                sys.stdout.write(f"[LED morses: {arg}]\n")
+                sys.stdout.flush()
             self._say("ok")
         elif cmd == "X":
             self._say("ok")
