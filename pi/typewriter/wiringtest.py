@@ -130,17 +130,41 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
     cycle = _cycle(order)
     if cycle:
         info.append("Strobe order: " + " ".join(f"L{c}" for c in cycle))
-        present = [c for c in range(9, -1, -1) if counts[c]]
-        start = cycle.index(present[0]) if present[0] in cycle else 0
-        rotated = cycle[start:] + cycle[:start]
-        if sorted(rotated) == sorted(present) and rotated != present:
-            wrong = [(i, c) for i, c in zip(present, rotated) if i != c]
-            pairs = ", ".join(f"position of L{i} shows L{c}" for i, c in wrong)
+        mapping = _column_wiring(cycle)
+        wrong = {phys: mega for phys, mega in mapping.items() if phys != mega}
+        if wrong:
+            moves = "; ".join(
+                f"Mainboard L{phys} is wired to D{MB_COL_PINS[mega]} (belongs on "
+                f"D{MB_COL_PINS[phys]})"
+                for phys, mega in sorted(wrong.items(), reverse=True)
+            )
             problems.append(
-                "The typewriter strobes its columns from L9 down to L0; the Mega sees "
-                f"another order ({pairs}). Mainboard column wires are probably swapped."
+                "The typewriter strobes its columns from L9 down to L0, the Mega sees them "
+                f"in another order. Most likely: {moves}."
             )
     return problems, info
+
+
+def _column_wiring(cycle: list[int]) -> dict[int, int]:
+    """Best guess which physical column arrives on which Mega column input.
+
+    The typewriter strobes L9 -> L0 (possibly skipping one, usually L6, which
+    has no keys). Tries every alignment of the seen cycle and keeps the one
+    with the most columns on their intended pin.
+    """
+    best: tuple[int, bool, dict[int, int]] | None = None
+    if len(cycle) not in (9, 10) or len(set(cycle)) != len(cycle):
+        return {}
+    skips = [None] if len(cycle) == 10 else list(range(10))
+    for skip in skips:
+        phys = [c for c in range(9, -1, -1) if c != skip]
+        for r in range(len(cycle)):
+            mapping = dict(zip(phys, cycle[r:] + cycle[:r]))
+            score = sum(p == m for p, m in mapping.items())
+            candidate = (score, skip == 6, mapping)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
+    return best[2] if best else {}
 
 
 def _cycle(order: list[int]) -> list[int]:
@@ -242,6 +266,7 @@ class Tester:
         self.link = link
         self.events = events
         self.problems: list[str] = []
+        self.info: list[str] = []
 
     # helpers
     def say(self, text: str = "") -> None:
@@ -256,6 +281,7 @@ class Tester:
     def report(self, step: str, problems: list[str], info: list[str] = ()) -> None:
         for line in info:
             self.say(f"   {line}")
+        self.info += [f"[{step}] {line}" for line in info]
         if problems:
             for p in problems:
                 self.say(f"   ✗ {p}")
@@ -453,6 +479,10 @@ def main(argv=None) -> None:
         link.close()
 
     print("\n" + "=" * 70)
+    if tester.info:
+        print("Measurements:")
+        for line in tester.info:
+            print(f" - {line}")
     if tester.problems:
         print("Problems found:")
         for problem in tester.problems:
