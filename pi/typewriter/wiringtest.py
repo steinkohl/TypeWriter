@@ -590,6 +590,9 @@ def main(argv=None) -> None:
         if int(status.get("fw", "0")) < 7:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
                      f"one: cd firmware && pio run -t upload")
+        if status.get("minimal") == "1" and set(steps) - {"printer"}:
+            sys.exit("The minimal firmware is on the Mega. It can only type (step 'printer'). "
+                     "Flash the full one for the other steps: cd firmware && pio run -t upload")
         tester = Tester(link, events)
         for step in steps:
             try:
