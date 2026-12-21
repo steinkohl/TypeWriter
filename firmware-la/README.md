@@ -54,6 +54,21 @@ compatibles (ols)* → interface *Serial port*, the Mega's port, 115200 baud →
 *Scan for devices*. The Mega resets when the port is opened; if the scan finds
 nothing the first time, press *Scan* again.
 
+## Watching the typewriter react to a key
+
+The `key` build also plays one key while it records, like a real key: the
+row is pulled low exactly while its column is low (well under 1 µs late),
+from 25 % of the capture to its end. Default key "1" (row 0, column 0):
+
+```bash
+(cd firmware-la && pio run -e key -t upload)
+# another key, row/column as in pi/typewriter/keymap.py ("char": (row, column)):
+(cd firmware-la && PLATFORMIO_BUILD_FLAGS="-DKEY_ROW=8 -DKEY_COL=4" pio run -e key -t upload)
+```
+
+Use a low sample rate to see several scans, e.g. 20 kHz = 115 ms
+(`-c samplerate=20k --samples 2300`). Triggers are ignored in this build.
+
 To look at the **original keyboard** instead of the Mega, plug the keyboard
 onto the mainboard and connect the Mega's harness in parallel (same pins, GND
 to R4). Then flash this firmware, it never drives anything.

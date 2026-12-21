@@ -15,6 +15,12 @@
  * columns low, so without pull-ups they float between strobes:
  * COLUMN_PULLUPS 1 (default build) puts the Mega's pull-ups on them.
  *
+ * Key builds (KEY_ROW / KEY_COL defined, see platformio.ini): during every
+ * capture the Mega also plays one key, from KEY_START_PCT % of the capture
+ * to its end, like a real key: the row is pulled low exactly while the
+ * column is low (polled between samples, well under 1 us late). Triggers
+ * are ignored then.
+ *
  * Up to 2300 samples (at 100 kHz: 23 ms, one full keyboard scan), up to
  * 250 kHz. A trigger (stage 0, mask/value)
  * with pre-trigger samples is supported; no RLE.
@@ -88,6 +94,35 @@ static void startTimer()
 	TCCR1B = _BV(WGM12) | (cs + 1);
 }
 
+#ifdef KEY_ROW
+#ifndef KEY_START_PCT
+#define KEY_START_PCT 25
+#endif
+/* mainboard row -> PORTA bit, column -> PIN register / bit */
+#define ROW_BIT(r) ((r) < 4 ? (r) : (r) - 2)
+#define KEY_ROW_MASK _BV(ROW_BIT(KEY_ROW))
+#if KEY_COL < 7
+#define KEY_PIN PINB
+#define KEY_COL_MASK _BV(KEY_COL)
+#elif KEY_COL == 7
+#define KEY_PIN PINE
+#define KEY_COL_MASK _BV(PE4)
+#else
+#define KEY_PIN PINJ
+#define KEY_COL_MASK _BV(KEY_COL - 8)
+#endif
+
+/* wait for the next sample instant, meanwhile play the key */
+static inline void waitTickKey()
+{
+	while (!(TIFR1 & _BV(OCF1A))) {
+		DDRA = (KEY_PIN & KEY_COL_MASK) ? 0 : KEY_ROW_MASK;
+	}
+	TIFR1 = _BV(OCF1A);
+	DDRA = (KEY_PIN & KEY_COL_MASK) ? 0 : KEY_ROW_MASK;
+}
+#endif
+
 static inline void waitTick()
 {
 	while (!(TIFR1 & _BV(OCF1A))) {
@@ -128,6 +163,26 @@ static void run()
 
 	uint8_t sreg = SREG;
 	cli();
+#ifdef KEY_ROW
+	PORTA = 0;			/* open drain: DDRA bit 1 = row pulled low */
+	DDRA = 0;
+	startTimer();
+	uint16_t keyStart = (uint32_t) count * KEY_START_PCT / 100;
+	for (uint16_t n = 0; n < count; n++) {
+		if (n < keyStart) {
+			waitTick();
+		} else {
+			waitTickKey();
+		}
+		sample(&buf[idx * BYTES_PER_SAMPLE]);
+		idx = (idx + 1 == count) ? 0 : idx + 1;
+	}
+	DDRA = 0;
+	TCCR1B = 0;
+	SREG = sreg;
+	sendSamples(count - 1, count);
+	return;
+#endif
 	startTimer();
 	if (trigMask) {
 		/* pre-trigger: fill the ring buffer until the trigger matches */
