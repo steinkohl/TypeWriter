@@ -57,6 +57,8 @@ struct ScanDiag {
 	uint8_t rowsDriven;			/* DDRA bits seen set (rows pulled low) */
 	uint8_t portA;				/* PORTA at the end (must be 0) */
 	uint16_t interrupts;		/* column interrupts meanwhile */
+	uint8_t rowsSeenLow;		/* PINA bits seen low while not pulled by the Mega */
+	uint16_t rowLowEvents;		/* how often a row went low that way */
 };
 
 /* Watch the column lines for ms milliseconds (blocks meanwhile) */

@@ -361,7 +361,8 @@ class Tester:
             longest = max(_strobe_max(scan, c) for c in range(9))
             line = (f"run {n} {mode:8} {counts}  longest strobe (L0-L8) {longest} µs  "
                     f"rows_driven={scan.get('rows_driven', '?')} porta={scan.get('porta', '?')} "
-                    f"isr={scan.get('isr', '?')}")
+                    f"isr={scan.get('isr', '?')} rows_low={scan.get('rows_low', '?')} "
+                    f"row_events={scan.get('row_events', '?')}")
             self.say(f"   {line}")
             self.info.append(f"[scan] {line}")
         def fewer(a, b):  # columns strobed clearly less often in a than in b

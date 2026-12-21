@@ -310,8 +310,25 @@ uint8_t watchHits()
 	return hits;
 }
 
+/* Pull-ups on the column inputs (the typewriter only pulls them low) */
+static void columnPullups(bool on)
+{
+	if (on) {
+		PORTB |= 0x7F;
+		PORTE |= _BV(PE4);
+		PORTJ |= 0x03;
+	} else {
+		PORTB &= ~0x7F;
+		PORTE &= ~_BV(PE4);
+		PORTJ &= ~0x03;
+	}
+}
+
 ScanDiag scanDiag(uint16_t ms, bool released)
 {
+	bool pullupsWereOn = PORTJ & 0x01;
+	columnPullups(true);
+	delay(2);
 	uint8_t savedPcicr = PCICR;
 	uint8_t savedEimsk = EIMSK;
 	if (released) {
@@ -333,6 +350,7 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 	unsigned long lastRelease = 0;
 	unsigned long multiSince = 0;
 	uint16_t prev = strobedColumns();
+	uint8_t prevRowsLow = 0;
 	uint8_t sreg = SREG;
 	cli();
 	isrCount = 0;
@@ -341,7 +359,14 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 
 	while (millis() - start < ms) {
 		uint16_t now = strobedColumns();
-		d.rowsDriven |= DDRA;
+		uint8_t ddra = DDRA;
+		d.rowsDriven |= ddra;
+		uint8_t rowsLow = (uint8_t) ~PINA & (uint8_t) ~ddra;
+		if (rowsLow & ~prevRowsLow) {
+			d.rowLowEvents++;
+		}
+		d.rowsSeenLow |= rowsLow;
+		prevRowsLow = rowsLow;
 		if (now == prev) {
 			continue;
 		}
@@ -398,6 +423,7 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 		}
 		prev = now;
 	}
+	columnPullups(pullupsWereOn);
 	sreg = SREG;
 	cli();
 	d.interrupts = isrCount;
