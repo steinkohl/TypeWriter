@@ -1,7 +1,12 @@
 #include "CapsLed.h"
 
+#include "KeyboardScanner.h"
+
 #define PIN_FROM_MAINBOARD 38
 #define PIN_TO_KEYBOARD 39
+/* rotated keyboard wiring: the keyboard's LED and GND pins */
+#define PIN_ROT_LED 45
+#define PIN_ROT_GND 44
 #define CAPS_DEBOUNCE_MS 20		/* report only levels stable this long */
 
 namespace {
@@ -15,9 +20,35 @@ bool reported;					/* caps lock state last reported */
 bool candidate;
 unsigned long candidateSince;
 
+bool rotatedPins;
+int8_t lastOut = -1;
+
 inline uint8_t level(bool on)
 {
 	return on ? CAPS_LED_ON_LEVEL : !CAPS_LED_ON_LEVEL;
+}
+
+void writeLed(uint8_t out)
+{
+	if (rotatedPins != KeyboardScanner::rotated()) {
+		CapsLed::reconfigure();
+	}
+	if (out == lastOut) {
+		return;
+	}
+	lastOut = out;
+	if (!rotatedPins) {
+		digitalWrite(PIN_TO_KEYBOARD, out);
+	} else if (out) {
+		/*
+		 * No series resistor on this wire: "high" is only the internal
+		 * pull-up, which limits the current (the LED is dimmer).
+		 */
+		pinMode(PIN_ROT_LED, INPUT_PULLUP);
+	} else {
+		digitalWrite(PIN_ROT_LED, LOW);	/* pull-up off before driving */
+		pinMode(PIN_ROT_LED, OUTPUT);
+	}
 }
 
 }
@@ -28,8 +59,8 @@ void begin(CapsHandler handler)
 {
 	onCaps = handler;
 	pinMode(PIN_FROM_MAINBOARD, INPUT);
-	pinMode(PIN_TO_KEYBOARD, OUTPUT);
-	digitalWrite(PIN_TO_KEYBOARD, level(false));
+	reconfigure();
+	writeLed(level(false));
 	reported = candidate = (digitalRead(PIN_FROM_MAINBOARD) == CAPS_LED_ON_LEVEL);
 }
 
@@ -45,7 +76,7 @@ void poll()
 	} else {
 		out = level(currentMode == ON);
 	}
-	digitalWrite(PIN_TO_KEYBOARD, out);
+	writeLed(out);
 
 	bool caps = (in == CAPS_LED_ON_LEVEL);
 	if (caps != candidate) {
@@ -56,6 +87,25 @@ void poll()
 		if (onCaps) {
 			onCaps(caps);
 		}
+	}
+}
+
+void reconfigure()
+{
+	rotatedPins = KeyboardScanner::rotated();
+	lastOut = -1;
+	if (rotatedPins) {
+		/* D39 is a keyboard column now (KeyboardScanner owns it) */
+		digitalWrite(PIN_ROT_GND, LOW);
+		pinMode(PIN_ROT_GND, OUTPUT);
+		digitalWrite(PIN_ROT_LED, LOW);
+		pinMode(PIN_ROT_LED, OUTPUT);
+	} else {
+		/* D44/D45 are keyboard columns again (KeyboardScanner owns them) */
+		pinMode(PIN_ROT_GND, INPUT);
+		pinMode(PIN_ROT_LED, INPUT);
+		digitalWrite(PIN_TO_KEYBOARD, LOW);
+		pinMode(PIN_TO_KEYBOARD, OUTPUT);
 	}
 }
 

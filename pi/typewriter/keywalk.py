@@ -1,15 +1,15 @@
-"""Key-by-key walk over the whole keyboard (``typewriter-test keys``).
+"""Key-by-key tests over the whole keyboard, in the order of the physical
+keyboard: top row to bottom row, left to right.
 
-Goes through every key in the order of the physical keyboard, top row to
-bottom row, left to right. For each key:
+``typewriter-test scanner``: keyboard -> Mega. You press each key and then
+Enter; the Mega shows which row and column pins it sees (the typewriter does
+not react meanwhile).
 
-  1. you press it on the keyboard; the Mega shows which row and column
-     pins it sees (the typewriter does not react meanwhile),
-  2. after Enter the Mega presses the same row/column pair towards the
-     typewriter and you confirm what happened.
-
-Finally the matrix positions without a key can be tried as well, so every
-row pin has been tested against every column pin.
+``typewriter-test printer``: Mega -> typewriter. The Mega prints every
+character key as a grid, one line per keyboard row, so the page can be
+compared with the reference (or photographed). The function keys and the
+matrix positions without a key are then tried one by one, so every row pin
+has been tested against every column pin.
 """
 
 from __future__ import annotations
@@ -30,13 +30,14 @@ class WalkKey:
     taps: tuple[tuple[Key, ...], ...] = ()  # what the Mega presses (default: the key)
     risky: bool = False  # ask before the Mega presses it
     note: str = ""
+    printed: str = ""  # character on the paper (character keys only)
 
     def tap_sequence(self) -> tuple[tuple[Key, ...], ...]:
         return self.taps or ((self.key,),)
 
 
 def _char(ch: str) -> WalkKey:
-    return WalkKey(ch, keymap.BASE[ch], f"prints '{ch}'")
+    return WalkKey(ch, keymap.BASE[ch], f"prints '{ch}'", printed=ch)
 
 
 SHIFT_TEST = ((keymap.SHIFT, keymap.BASE["e"]),)
@@ -48,7 +49,7 @@ LAYOUT: list[list[WalkKey]] = [
         *[_char(c) for c in "1234567890ß"],
         WalkKey("´ (accent key)", keymap.DEAD_ACCENT,
                 "dead key: ´ appears together with the following space",
-                taps=((keymap.DEAD_ACCENT,), (keymap.SPACE,))),
+                taps=((keymap.DEAD_ACCENT,), (keymap.SPACE,)), printed="´"),
         WalkKey("← (arrow left)", keymap.CURSOR_LEFT, "carriage moves one step back"),
         WalkKey("PRINT", (9, 1), "PRINT function of the typewriter", risky=True),
     ],
@@ -68,7 +69,8 @@ LAYOUT: list[list[WalkKey]] = [
         WalkKey("RETURN", keymap.RETURN, "carriage return to a new line"),
     ],
     [
-        WalkKey("SHIFT (left)", keymap.SHIFT, "tested as Shift + e: prints 'E'", taps=SHIFT_TEST),
+        WalkKey("SHIFT (left)", keymap.SHIFT, "tested as Shift + e: prints 'E'", taps=SHIFT_TEST,
+                printed="E"),
         *[_char(c) for c in "yxcvbnm,.-"],
         WalkKey("SHIFT (right)", keymap.SHIFT, "tested as Shift + e: prints 'E'", taps=SHIFT_TEST,
                 note="assumed to be on the same pins as the left Shift"),
@@ -91,6 +93,42 @@ def all_keys() -> list[WalkKey]:
     return [k for row in LAYOUT for k in row]
 
 
+def print_grid() -> list[list[WalkKey]]:
+    """The character keys, one list per keyboard row."""
+    return [[k for k in row if k.printed] for row in LAYOUT]
+
+
+def function_keys() -> list[WalkKey]:
+    """Keys that do not print a character (each matrix position once)."""
+    printed = {k.key for k in all_keys() if k.printed}
+    seen: set[Key] = set()
+    keys = []
+    for k in all_keys():
+        if k.key in printed or k.key in seen:
+            continue
+        seen.add(k.key)
+        keys.append(k)
+    return keys
+
+
+GRID_SEPARATOR = "  "
+
+
+def grid_reference(grid: list[list[WalkKey]], mb_rows: dict, mb_cols: dict) -> list[str]:
+    """What the grid printout should look like, with the pins of every key."""
+    lines = ["Expected on the paper:", ""]
+    for row in grid:
+        lines.append("    " + GRID_SEPARATOR.join(k.printed for k in row))
+    lines += ["", "Line  pos  char  key                  mainboard pins"]
+    for n, row in enumerate(grid, 1):
+        for i, k in enumerate(row, 1):
+            r, c = k.key
+            label = k.label if k.label != k.printed else ""
+            lines.append(f"{n:>4}.{i:<3} R{r}L{c}  {k.printed:<4}  {label:<20} "
+                         f"D{mb_rows[r]} + D{mb_cols[c]}")
+    return lines
+
+
 def free_positions() -> list[Key]:
     """Matrix positions without a key on the keyboard."""
     used = {k.key for k in all_keys()}
@@ -105,6 +143,10 @@ class WalkResult:
     free: list[tuple[Key, str]] = field(default_factory=list)
 
 
+def _dpin(p) -> str:
+    return f"D{p}" if isinstance(p, int) else str(p)
+
+
 def _line_hints(tested: list[Key], failed: list[Key], rows: dict, cols: dict, side: str) -> list[str]:
     """Name wires on which every tested key failed (at least two keys)."""
     hints = []
@@ -114,7 +156,7 @@ def _line_hints(tested: list[Key], failed: list[Key], rows: dict, cols: dict, si
         for line, n in sorted(bad.items()):
             if n >= 2 and n == total[line]:
                 hints.append(f"every key on {side} {name}{line} failed: check the {side} "
-                             f"{name}{line} wire on D{pins[line]}")
+                             f"{name}{line} wire on {_dpin(pins[line])}")
     return hints
 
 

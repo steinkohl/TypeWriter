@@ -68,6 +68,33 @@ Mega is connected to the two keyboard connectors of the mainboard.
     `build_flags` in `firmware/platformio.ini`.
   - Without these two wires, connect pin 5 straight through as before; only
     the LED features are lost.
+
+### Keyboard plug rotated by 180°
+
+If the keyboard plug went on the other way round (both keyboard connectors
+swapped and mirrored), the wires can stay as they are: `K 1` switches the
+firmware over, and it keeps that setting in its EEPROM (`typewriter-test
+scanner` detects the rotation and offers to do it). The pins then carry:
+
+| Keyboard | Mega pin |
+|----------|----------|
+| columns 0, 1, 2, 3 | D30, D31, D32, D33 |
+| column 4 | D39 (through the 330 Ω resistor) |
+| column 5 | GND |
+| columns 6, 7, 8, 9 | D34, D35, D36, D37 |
+| rows 0, 1, 2, 3 | D40, D41, D42, D43 |
+| rows 6, 7, 8, 9 | D46, D47, D48, D49 |
+| GND (right pin 4) | D44 (driven low) |
+| caps lock LED (right pin 5) | D45 |
+
+Two things are worse than with the normal wiring:
+
+- Column 5 sits on GND, so it is always selected. The firmware reads it while
+  no other column is selected and masks it out of the others. While a key on
+  column 5 is held (s, d, h, j, ö, ä), keys in the same row are hidden:
+  **Shift + ä gives ä**, not Ä.
+- The LED has no series resistor on D45, so the firmware lights it through
+  the internal pull-up only. It is much dimmer.
 - The pins are tied to fixed ports (the firmware reads/writes whole ports so
   it reacts fast enough to the typewriter's 200 µs strobes). To use other
   pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`

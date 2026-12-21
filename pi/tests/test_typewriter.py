@@ -197,6 +197,34 @@ class KeyWalkTest(unittest.TestCase):
         self.assertEqual(len(set(positions)), 80)  # 8 rows x 10 columns
         self.assertTrue(set(keymap.BASE.values()) <= {k.key for k in keywalk.all_keys()})
 
+    def test_grid_and_function_keys(self):
+        grid = keywalk.print_grid()
+        self.assertEqual("".join(k.printed for k in grid[0]), "1234567890ß´")
+        self.assertEqual("".join(k.printed for k in grid[3]), "Eyxcvbnm,.-")
+        functions = keywalk.function_keys()
+        positions = [k.key for row in grid for k in row] + [k.key for k in functions]
+        self.assertEqual(len(positions), len(set(positions)))  # each position once
+        self.assertEqual(set(positions), {k.key for k in keywalk.all_keys()})
+        ref = keywalk.grid_reference(grid, wt.MB_ROW_PINS, wt.MB_COL_PINS)
+        self.assertIn("    q  w  e  r  t  z  u  i  o  p  ü  +", ref)
+
+    def test_rotated_keyboard_tables(self):
+        try:
+            wt.use_keyboard_wiring(True)
+            self.assertEqual(wt.KB_ROW_PINS[0], 40)
+            self.assertEqual(wt.pin("GND"), "Keyboard L5 (GND)")
+            # with the firmware rotated, a rotated result means the plug was turned back
+            res = [(l, k, [(9 - k[1], 9 - k[0])]) for l, k in wt.KEYBOARD_KEYS]
+            self.assertIn("K 0", wt.analyze_keys(res)[0])
+        finally:
+            wt.use_keyboard_wiring(False)
+        self.assertEqual(wt.KB_ROW_PINS[0], 37)
+        fake = FakeMega()
+        link = Link(fake)
+        link.set_keyboard_rotated(True)
+        self.assertEqual(link.query_status()["kb"], "1")
+        link.close()
+
     def test_all_good(self):
         res = keywalk.WalkResult()
         for wk in keywalk.all_keys():

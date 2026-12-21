@@ -19,7 +19,8 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 | `M [unit_ms] <text>` | Blink `<text>` as Morse code on the caps lock LED (A–Z, 0–9, spaces; max. 60 characters). `unit_ms` is the length of a dot (20–2000, default 120). Answers `ok` at once; blinking runs alongside taps. A new `M` replaces a running message, `M` alone stops it. Afterwards the LED returns to its `L` mode. |
 | `S [ms]` | Diagnostics: watch the typewriter's column strobes for `ms` (default 300, max. 2000) and report `scan ms=… c0=… … c9=… multi=… overlap_us=… low_us=min-max gap_us=… order=…`: strobes per column, how often (and for how long at most) several columns were low at once, strobe length, shortest gap between releasing one column and strobing the next, and the order of the strobes. Blocks meanwhile. |
 | `W` | Diagnostics: electrical self test of the keyboard lines and the mainboard rows. Reports `low <pin>` (line low on its own) and `short <pin> <pin>` (two lines connected), with Arduino pin numbers. No key may be pressed. |
-| `?` | Status: `status fw=4 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0`, then `ok`. |
+| `K 0` / `K 1` | Keyboard plug wired normally / rotated by 180° (see [wiring.md](wiring.md#keyboard-plug-rotated-by-180)). Kept in the EEPROM. |
+| `?` | Status: `status fw=5 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0 kb=0`, then `ok`. `kb=1`: rotated keyboard wiring (`K 1`). |
 
 ## Mega → Pi
 

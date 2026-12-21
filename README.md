@@ -97,12 +97,18 @@ step by step and names the wires and Mega pins of every problem it finds:
 
 Single steps can be run on their own, e.g. `typewriter-test scan print`.
 
-`typewriter-test keys` goes through **every key** of the keyboard, top row to
-bottom row, left to right, and waits for Enter after each one: press the key
-on the keyboard (the Mega shows which pins it sees), then the Mega presses the
-same pins towards the typewriter and you confirm the result. At the end it can
-also try the 20 matrix positions without a key, so every row pin has been
-tested against every column pin. Wires on which every key fails are named.
+Two key-by-key tests go through **every key**, top row to bottom row, left to
+right; run them by name:
+
+- `typewriter-test scanner` (keyboard → Mega): press each key, then Enter. The
+  Mega shows which pins it sees. If the keyboard plug turns out to be rotated
+  by 180°, the test offers to switch the firmware over instead of rewiring.
+- `typewriter-test printer` (Mega → typewriter): prints every character key
+  as a grid, one line per keyboard row, and shows the expected page with the
+  pins of every key; a photo of the page is enough to compare. Then it tries
+  the function keys one by one and, optionally, the matrix positions without
+  a key, so every row pin has been tested against every column pin.
+
 `typewriterd` must be stopped meanwhile (`sudo systemctl stop typewriterd`),
 because it holds the serial port.
 

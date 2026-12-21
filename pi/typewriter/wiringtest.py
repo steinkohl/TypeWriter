@@ -31,22 +31,47 @@ from .link import Link, LinkError, resolve_device
 # --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
 MB_ROW_PINS = {0: 22, 1: 23, 2: 24, 3: 25, 6: 26, 7: 27, 8: 28, 9: 29}
 MB_COL_PINS = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 13, 8: 15, 9: 14}
-KB_ROW_PINS = {0: 37, 1: 36, 2: 35, 3: 34, 6: 33, 7: 32, 8: 31, 9: 30}
-KB_COL_PINS = {c: 49 - c for c in range(10)}
+KB_ROW_PINS_NORMAL = {0: 37, 1: 36, 2: 35, 3: 34, 6: 33, 7: 32, 8: 31, 9: 30}
+KB_COL_PINS_NORMAL = {c: 49 - c for c in range(10)}
+# keyboard plug turned by 180° and the firmware told so (K 1)
+KB_ROW_PINS_ROTATED = {0: 40, 1: 41, 2: 42, 3: 43, 6: 46, 7: 47, 8: 48, 9: 49}
+KB_COL_PINS_ROTATED = {0: 30, 1: 31, 2: 32, 3: 33, 4: 39, 5: "GND", 6: 34, 7: 35, 8: 36, 9: 37}
 
-PIN_NAMES: dict[int, str] = {}
-for _r, _p in MB_ROW_PINS.items():
-    PIN_NAMES[_p] = f"Mainboard R{_r}"
-for _c, _p in MB_COL_PINS.items():
-    PIN_NAMES[_p] = f"Mainboard L{_c}"
-for _r, _p in KB_ROW_PINS.items():
-    PIN_NAMES[_p] = f"Keyboard R{_r}"
-for _c, _p in KB_COL_PINS.items():
-    PIN_NAMES[_p] = f"Keyboard L{_c}"
+KB_ROW_PINS: dict = {}
+KB_COL_PINS: dict = {}
+PIN_NAMES: dict = {}
+KEYBOARD_ROTATED = False
 
 
-def pin(p: int) -> str:
-    return f"{PIN_NAMES.get(p, '?')} (D{p})"
+def use_keyboard_wiring(rotated: bool) -> None:
+    """Switch the keyboard pin tables to what the firmware uses (status kb=)."""
+    global KEYBOARD_ROTATED
+    KEYBOARD_ROTATED = rotated
+    KB_ROW_PINS.clear()
+    KB_ROW_PINS.update(KB_ROW_PINS_ROTATED if rotated else KB_ROW_PINS_NORMAL)
+    KB_COL_PINS.clear()
+    KB_COL_PINS.update(KB_COL_PINS_ROTATED if rotated else KB_COL_PINS_NORMAL)
+    PIN_NAMES.clear()
+    for r, p in MB_ROW_PINS.items():
+        PIN_NAMES[p] = f"Mainboard R{r}"
+    for c, p in MB_COL_PINS.items():
+        PIN_NAMES[p] = f"Mainboard L{c}"
+    for r, p in KB_ROW_PINS.items():
+        PIN_NAMES[p] = f"Keyboard R{r}"
+    for c, p in KB_COL_PINS.items():
+        PIN_NAMES[p] = f"Keyboard L{c}"
+
+
+use_keyboard_wiring(False)
+
+
+def dpin(p) -> str:
+    """D<n> for a Mega pin, the name itself otherwise (e.g. GND)."""
+    return f"D{p}" if isinstance(p, int) else str(p)
+
+
+def pin(p) -> str:
+    return f"{PIN_NAMES.get(p, '?')} ({dpin(p)})"
 
 
 # Keys used by the tests: together they cover every row and every column
@@ -189,13 +214,20 @@ def analyze_keys(results: list[tuple[str, keymap.Key, list[keymap.Key]]]) -> lis
     answered = [(e, s[0]) for _, e, s in results if s]
     rotated = [1 for (er, ec), (sr, sc) in answered if (sr, sc) == (9 - ec, 9 - er)]
     if len(answered) >= 3 and len(rotated) >= 0.75 * len(answered):
+        if KEYBOARD_ROTATED:
+            return [
+                "The keyboard is rotated by 180° compared to what the firmware expects: the "
+                "firmware is set to the rotated keyboard plug (K 1), but the plug is connected "
+                "the normal way. Switch the firmware back with K 0."
+            ]
         return [
             "The keyboard plug is connected rotated by 180°: keyboard column L<n> arrives as "
             "row R<9-n> and keyboard row R<n> as column L<9-n> (both keyboard connectors "
             "swapped and mirrored). Turn the keyboard connector around, or swap the wires: "
             "keyboard left pin 0 belongs to D49, left pin 9 to D40, right pin 0 to D37, right "
             "pin 9 to D30. That also puts the keyboard's GND and LED pins (right 4/5) on the "
-            "right wires again."
+            "right wires again. Or leave the wires and let the firmware handle the rotated "
+            "plug (K 1)."
         ]
     problems = []
     for label, (er, ec), seen in results:
@@ -213,13 +245,13 @@ def analyze_keys(results: list[tuple[str, keymap.Key, list[keymap.Key]]]) -> lis
         sr, sc = seen[0]
         if sr != er:
             problems.append(
-                f"'{label}': keyboard row R{er} should arrive on D{KB_ROW_PINS[er]}, "
-                f"but arrives on D{KB_ROW_PINS.get(sr, '?')} (R{sr}): row wires swapped"
+                f"'{label}': keyboard row R{er} should arrive on {dpin(KB_ROW_PINS[er])}, "
+                f"but arrives on {dpin(KB_ROW_PINS.get(sr, '?'))} (R{sr}): row wires swapped"
             )
         if sc != ec:
             problems.append(
-                f"'{label}': keyboard column L{ec} should arrive on D{KB_COL_PINS[ec]}, "
-                f"but arrives on D{KB_COL_PINS.get(sc, '?')} (L{sc}): column wires swapped"
+                f"'{label}': keyboard column L{ec} should arrive on {dpin(KB_COL_PINS[ec])}, "
+                f"but arrives on {dpin(KB_COL_PINS.get(sc, '?'))} (L{sc}): column wires swapped"
             )
     return problems
 
@@ -360,7 +392,7 @@ class Tester:
                 time.sleep(0.3)
         finally:
             self.link.set_passthrough(True)
-        self.report("keyboard", analyze_keys(results))
+        self.report("keyboard", self.offer_rotation(analyze_keys(results)))
 
     def step_print(self) -> None:
         self.say("\n4) Mega -> typewriter")
@@ -427,6 +459,27 @@ class Tester:
         self.report("led", problems)
 
 
+    def offer_rotation(self, problems: list[str]) -> list[str]:
+        """If the keyboard arrived rotated, offer to switch the firmware over."""
+        if not any("rotated by 180" in p for p in problems):
+            return problems
+        target = not KEYBOARD_ROTATED
+        question = (
+            "   The keyboard arrives rotated by 180°. Let the firmware use the rotated plug "
+            "wiring (no rewiring needed)?" if target else
+            "   The firmware is set to the rotated plug, but the keyboard is wired normally. "
+            "Switch the firmware back to the normal wiring?"
+        )
+        if self.ask(question) != "y":
+            return problems
+        self.link.set_keyboard_rotated(target)
+        use_keyboard_wiring(target)
+        self.say("   Done (kept in the Mega's EEPROM). Run this step again to check.")
+        return [p for p in problems if "rotated by 180" not in p] + [
+            f"Firmware switched to the {'rotated' if target else 'normal'} keyboard wiring "
+            f"(K {int(target)}): run the step again"
+        ]
+
     # --- key walk ------------------------------------------------------------
     def _read_line_showing_keys(self, wk: keywalk.WalkKey) -> tuple[str, list[keymap.Key]]:
         """Show every key the Mega reports until Enter; returns (line, keys seen)."""
@@ -438,100 +491,133 @@ class Tester:
                     continue
                 r, c = key
                 mark = "✓" if key == wk.key else f"✗ (expected R{wk.key[0]}/L{wk.key[1]})"
-                self.say(f"     Mega sees R{r}/L{c}  [keyboard pins D{KB_ROW_PINS.get(r, '?')} "
-                         f"+ D{KB_COL_PINS.get(c, '?')}]  {mark}")
+                self.say(f"     Mega sees R{r}/L{c}  [keyboard pins {dpin(KB_ROW_PINS.get(r, '?'))} "
+                         f"+ {dpin(KB_COL_PINS.get(c, '?'))}]  {mark}")
                 if key not in seen:
                     seen.append(key)
             if sys.stdin in select.select([sys.stdin], [], [], 0.1)[0]:
-                line = sys.stdin.readline().strip().lower()
-                if line == "r":
-                    self.link.tap([keymap.RETURN], 400)
-                    self.say("     (RETURN pressed) Press the key, then Enter:")
-                    continue
-                return line, seen
+                return sys.stdin.readline().strip().lower(), seen
 
-    def step_keys(self) -> None:
+    def step_scanner(self) -> None:
         keys = keywalk.all_keys()
-        self.say("\nKey walk: every key, top row to bottom row, left to right.")
-        self.say("   For each key: press it on the keyboard (the typewriter does not react),")
-        self.say("   then Enter. The Mega then presses the same pins towards the typewriter;")
-        self.say("   check what happened: Enter = OK, otherwise type what it did instead")
-        self.say("   (e.g. 'printed 8', 'beep', 'nothing'), q = stop.")
-        self.say("   The keyboard is cut off from the typewriter during the walk: type r + Enter")
-        self.say("   at any question and the Mega presses RETURN (e.g. after a beep at the margin).")
-        self.say("   Start with the carriage at the left margin.")
-        typing = self.ask("   Let the Mega press each key on the typewriter too (paper in)?") == "y"
+        self.say("\nScanner test (keyboard -> Mega): every key, top row to bottom row, left to right.")
+        self.say("   Press the key shown, then Enter (q + Enter = stop). The typewriter does not")
+        self.say("   react meanwhile; the Mega shows which pins it sees.")
         result = keywalk.WalkResult()
         self.link.set_passthrough(False)
-        stopped = False
         try:
             number = 0
             for row_index, row in enumerate(keywalk.LAYOUT, 1):
                 self.say(f"\n   --- keyboard row {row_index} of {len(keywalk.LAYOUT)} ---")
+                stop = False
                 for wk in row:
                     number += 1
                     r, c = wk.key
                     self.say(f"\n   [{number}/{len(keys)}] {wk.label}   (R{r}/L{c}: keyboard "
-                             f"D{KB_ROW_PINS[r]}+D{KB_COL_PINS[c]}, mainboard "
-                             f"D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
-                    self.say("     Press it on the keyboard, then Enter:")
+                             f"pins {dpin(KB_ROW_PINS[r])} + {dpin(KB_COL_PINS[c])})")
                     self.drain()
                     line, seen = self._read_line_showing_keys(wk)
                     if line == "q":
-                        stopped = True
+                        stop = True
                         break
                     if not seen:
                         self.say("     (nothing seen)")
                     result.keyboard.append((wk, seen))
-                    if not typing:
-                        continue
-                    if wk.risky and self.ask(f"     Let the Mega press it ({wk.expect})?") != "y":
-                        continue
-                    for tap in wk.tap_sequence():
-                        self.link.tap(list(tap), 400)
-                    while True:
-                        reply = input(f"     Typewriter should: {wk.expect}.\n"
-                                      f"     Enter = OK, else what it did (r = RETURN, "
-                                      f"q = stop): ").strip()
-                        if reply.lower() != "r":
-                            break
-                        self.link.tap([keymap.RETURN], 400)
-                    if reply.lower() == "q":
-                        stopped = True
-                        break
-                    result.typewriter.append((wk, reply))
-                if stopped:
+                if stop:
                     break
-
-            free = keywalk.free_positions()
-            if typing and not stopped and self.ask(
-                f"\n   Also let the Mega press the {len(free)} matrix positions that have no "
-                f"key (every row pin against every column pin)?"
-            ) == "y":
-                for r, c in free:
-                    self.say(f"\n   R{r}/L{c}  (mainboard D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
-                    self.link.tap([(r, c)], 400)
-                    while True:
-                        what = input("     Enter = nothing happened, otherwise type what "
-                                     "happened (r = RETURN, q = stop): ").strip()
-                        if what.lower() != "r":
-                            break
-                        self.link.tap([keymap.RETURN], 400)
-                    if what.lower() == "q":
-                        break
-                    result.free.append(((r, c), what))
         finally:
             self.link.set_passthrough(True)
 
         problems, info = keywalk.analyze_walk(
             result, KB_ROW_PINS, KB_COL_PINS, MB_ROW_PINS, MB_COL_PINS, analyze_keys
         )
+        ok = sum(1 for wk, seen in result.keyboard if seen[:1] == [wk.key])
+        info.insert(0, f"{ok} of {len(result.keyboard)} keys arrived on the right pins")
         self.say("")
-        self.report("keys", problems, info)
+        self.report("scanner", self.offer_rotation(problems), info)
 
+    def _ask_result(self, question: str) -> str:
+        """Enter = OK (""), otherwise the answer; r presses RETURN and asks again."""
+        while True:
+            reply = input(question).strip()
+            if reply.lower() != "r":
+                return reply
+            self.link.tap([keymap.RETURN], 400)
+
+    def step_printer(self) -> None:
+        grid = keywalk.print_grid()
+        self.say("\nPrinter test (Mega -> typewriter).")
+        self.say("   Paper in, typewriter ON, carriage at the left margin. Do not type.")
+        self.say("   Part 1: the Mega prints every character key, one line per keyboard row.")
+        self.say("   Part 2: the function keys, one by one.")
+        self.say("   Part 3 (optional): the matrix positions without a key.")
+        input("   Press Enter to start...")
+        result = keywalk.WalkResult()
+
+        # part 1: the grid, compared later (or photographed)
+        self.link.tap([keymap.RETURN], 400)
+        for row in grid:
+            for i, wk in enumerate(row):
+                for tap in wk.tap_sequence():
+                    self.link.tap(list(tap), 250)
+                if i < len(row) - 1:
+                    for _ in keywalk.GRID_SEPARATOR:
+                        self.link.tap([keymap.SPACE], 150)
+            self.link.tap([keymap.RETURN], 400)
+        self.link.tap([keymap.RETURN], 400)
+        reference = keywalk.grid_reference(grid, MB_ROW_PINS, MB_COL_PINS)
+        self.say("")
+        for line in reference:
+            self.say("   " + line)
+        self.say("   (Each character key is printed once, separated by two spaces; ´ comes with")
+        self.say("   a space. Odd strikes or missing characters point at the pins in the table.)")
+        input("\n   Take a photo of the page if you like, then press Enter for part 2...")
+
+        # part 2: keys without a character
+        self.say("   For each key: Enter = it did that, otherwise type what it did instead")
+        self.say("   (e.g. 'beep', 'nothing'); r = Mega presses RETURN, q = stop.")
+        stopped = False
+        for wk in keywalk.function_keys():
+            r, c = wk.key
+            self.say(f"\n   {wk.label}   (R{r}/L{c}: mainboard D{MB_ROW_PINS[r]} + D{MB_COL_PINS[c]})")
+            if wk.risky and self.ask(f"     Let the Mega press it ({wk.expect})?") != "y":
+                continue
+            for tap in wk.tap_sequence():
+                self.link.tap(list(tap), 400)
+            reply = self._ask_result(f"     Should: {wk.expect}.\n     Enter = OK, else what it did: ")
+            if reply.lower() == "q":
+                stopped = True
+                break
+            result.typewriter.append((wk, reply))
+
+        # part 3: matrix positions without a key (column 6 is never scanned)
+        free = [(r, c) for r, c in keywalk.free_positions() if c != 6]
+        if not stopped and self.ask(
+            f"\n   Also press the {len(free)} matrix positions without a key (every row pin "
+            f"against every column pin)?"
+        ) == "y":
+            for r, c in free:
+                self.say(f"\n   R{r}/L{c}  (mainboard D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
+                try:
+                    self.link.tap([(r, c)], 400)
+                except LinkError as exc:
+                    self.say(f"     could not press it: {exc}")
+                    continue
+                what = self._ask_result("     Enter = nothing happened, otherwise what happened "
+                                        "(r = RETURN, q = stop): ")
+                if what.lower() == "q":
+                    break
+                result.free.append(((r, c), what))
+
+        problems, info = keywalk.analyze_walk(
+            result, KB_ROW_PINS, KB_COL_PINS, MB_ROW_PINS, MB_COL_PINS, analyze_keys
+        )
+        info.insert(0, "Character keys: compare the printed grid with the reference above")
+        self.say("")
+        self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["keys"]  # long, only when named
+EXTRA_STEPS = ["scanner", "printer"]  # key-by-key, only when named
 
 
 def main(argv=None) -> None:
@@ -568,9 +654,12 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 4:
+        if int(status.get("fw", "0")) < 5:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
                      f"one: cd firmware && pio run -t upload")
+        use_keyboard_wiring(status.get("kb") == "1")
+        if KEYBOARD_ROTATED:
+            print("Keyboard wiring: rotated plug (firmware K 1)")
         tester = Tester(link, events)
         for step in steps:
             try:
