@@ -66,8 +66,9 @@ volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
 
 /* ---- main loop only ---- */
-#define EEPROM_SWAP_A ((uint8_t *) 1)
-#define EEPROM_SWAP_B ((uint8_t *) 2)
+/* (bytes 1/2 held a column swap in an earlier version: ignored on purpose) */
+#define EEPROM_SWAP_A ((uint8_t *) 3)
+#define EEPROM_SWAP_B ((uint8_t *) 4)
 #define NO_SWAP 0xFF
 uint8_t swapA = NO_SWAP, swapB = NO_SWAP;	/* mainboard column wires swapped */
 

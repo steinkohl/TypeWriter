@@ -99,9 +99,11 @@ order: the typewriter does not strobe strictly from L9 down to L0.
 ### Keyboard plug rotated by 180°
 
 If the keyboard plug went on the other way round (both keyboard connectors
-swapped and mirrored), the wires can stay as they are: `K 1` switches the
-firmware over, and it keeps that setting in its EEPROM (`typewriter-test
-scanner` detects the rotation and offers to do it). The pins then carry:
+swapped and mirrored), the wires can stay as they are. The firmware is built
+for that by default (`-DKEYBOARD_ROTATED_DEFAULT=1` in
+`firmware/platformio.ini`, this machine is wired that way); `K 0` / `K 1`
+switch at runtime and are kept in the EEPROM (`typewriter-test scanner`
+detects a mismatch and offers to switch). The pins then carry:
 
 | Keyboard | Mega pin |
 |----------|----------|

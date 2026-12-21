@@ -8,7 +8,13 @@
 #define DEBOUNCE_SCANS 4		/* identical scans before a change counts */
 
 #define EEPROM_ROTATED ((uint8_t *) 0)
-#define ROTATED_MAGIC 0xA5
+#define ROTATED_MAGIC 0xA5			/* K 1 */
+#define NORMAL_MAGIC 0x5A			/* K 0; anything else: build default */
+
+/* wiring when K was never used: -DKEYBOARD_ROTATED_DEFAULT=1 in platformio.ini */
+#ifndef KEYBOARD_ROTATED_DEFAULT
+#define KEYBOARD_ROTATED_DEFAULT 0
+#endif
 
 namespace {
 
@@ -181,7 +187,9 @@ namespace KeyboardScanner {
 void begin(KeyHandler handler)
 {
 	onKey = handler;
-	rotatedWiring = eeprom_read_byte(EEPROM_ROTATED) == ROTATED_MAGIC;
+	uint8_t stored = eeprom_read_byte(EEPROM_ROTATED);
+	rotatedWiring = stored == ROTATED_MAGIC
+		|| (stored != NORMAL_MAGIC && KEYBOARD_ROTATED_DEFAULT);
 	configure();
 }
 
@@ -215,7 +223,7 @@ void setRotated(bool on, bool save)
 	forceChange = true;
 	configure();
 	if (save) {
-		eeprom_update_byte(EEPROM_ROTATED, on ? ROTATED_MAGIC : 0xFF);
+		eeprom_update_byte(EEPROM_ROTATED, on ? ROTATED_MAGIC : NORMAL_MAGIC);
 	}
 }
 
