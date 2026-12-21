@@ -229,7 +229,7 @@ class KeyWalkTest(unittest.TestCase):
             res.keyboard.append((wk, [wk.key]))
             res.typewriter.append((wk, "beep" if wk.key[1] == 7 else ""))  # every key on L7 fails
         problems, _ = keywalk.analyze_walk(res, *self.PINS)
-        self.assertIn("every key on mainboard L7 failed: check the mainboard L7 wire on D13",
+        self.assertIn("every key on mainboard L7 failed: check the mainboard L7 wire on D2",
                       problems)
 
     def test_right_shift_note_and_free_positions(self):
