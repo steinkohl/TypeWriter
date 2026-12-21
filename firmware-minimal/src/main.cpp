@@ -79,22 +79,6 @@ static void releaseAll()
 	}
 }
 
-/*
- * Pull-ups on the column inputs only while typing: the typewriter does not
- * pull its columns up (it only pulls them low), so the Mega needs them to
- * see the strobes, but they must not be there when the typewriter starts
- * (it seems to read the column lines as settings then).
- */
-static void columnPullups(bool on)
-{
-	for (uint8_t c = 0; c < 10; c++) {
-		pinMode(COL_PIN[c], on ? INPUT_PULLUP : INPUT);
-	}
-	if (on) {
-		delay(2);
-	}
-}
-
 static inline uint8_t readCol(uint8_t col)
 {
 	return (*colReg[col] & colMask[col]) ? HIGH : LOW;
@@ -124,7 +108,15 @@ static bool waitColumn(uint8_t col, uint8_t level)
  */
 static bool strobe(uint8_t col, const uint8_t *rows, uint8_t n)
 {
-	if (!waitColumn(col, HIGH) || !waitColumn(col, LOW)) {
+	/*
+	 * Pull-up only on this one column and only for this one strobe: the
+	 * typewriter seems to use the column lines for other things between
+	 * its scans, and a pull-up there disturbs it.
+	 */
+	pinMode(COL_PIN[col], INPUT_PULLUP);
+	bool ok = waitColumn(col, HIGH) && waitColumn(col, LOW);
+	if (!ok) {
+		pinMode(COL_PIN[col], INPUT);
 		return false;
 	}
 	if (pressDelayUs) {
@@ -133,7 +125,6 @@ static bool strobe(uint8_t col, const uint8_t *rows, uint8_t n)
 	for (uint8_t i = 0; i < n; i++) {
 		pressRow(rows[i]);
 	}
-	bool ok = true;
 	if (holdUs) {
 		delayMicroseconds(holdUs);
 	} else {
@@ -142,6 +133,7 @@ static bool strobe(uint8_t col, const uint8_t *rows, uint8_t n)
 	for (uint8_t i = 0; i < n; i++) {
 		releaseRow(rows[i]);
 	}
+	pinMode(COL_PIN[col], INPUT);
 	return ok;
 }
 
@@ -201,10 +193,7 @@ static void cmdTap(const char *p)
 	if (*p) {
 		gap = strtoul(p, NULL, 10);
 	}
-	columnPullups(true);
-	bool ok = tap(keys, n);
-	columnPullups(false);
-	if (!ok) {
+	if (!tap(keys, n)) {
 		Serial.println(F("err noscan"));
 		return;
 	}
