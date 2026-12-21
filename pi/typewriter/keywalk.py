@@ -1,0 +1,158 @@
+"""Key-by-key walk over the whole keyboard (``typewriter-test keys``).
+
+Goes through every key in the order of the physical keyboard, top row to
+bottom row, left to right. For each key:
+
+  1. you press it on the keyboard; the Mega shows which row and column
+     pins it sees (the typewriter does not react meanwhile),
+  2. after Enter the Mega presses the same row/column pair towards the
+     typewriter and you confirm what happened.
+
+Finally the matrix positions without a key can be tried as well, so every
+row pin has been tested against every column pin.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+from . import keymap
+
+Key = keymap.Key
+
+
+@dataclass(frozen=True)
+class WalkKey:
+    label: str
+    key: Key
+    expect: str  # what the typewriter should do when the Mega presses it
+    taps: tuple[tuple[Key, ...], ...] = ()  # what the Mega presses (default: the key)
+    risky: bool = False  # ask before the Mega presses it
+    note: str = ""
+
+    def tap_sequence(self) -> tuple[tuple[Key, ...], ...]:
+        return self.taps or ((self.key,),)
+
+
+def _char(ch: str) -> WalkKey:
+    return WalkKey(ch, keymap.BASE[ch], f"prints '{ch}'")
+
+
+SHIFT_TEST = ((keymap.SHIFT, keymap.BASE["e"]),)
+
+# Keyboard of the KX-R191 (German), row by row as on the machine.
+LAYOUT: list[list[WalkKey]] = [
+    [
+        WalkKey("<|> (margin release)", (1, 0), "margin release: nothing visible"),
+        *[_char(c) for c in "1234567890ß"],
+        WalkKey("´ (accent key)", keymap.DEAD_ACCENT,
+                "dead key: ´ appears together with the following space",
+                taps=((keymap.DEAD_ACCENT,), (keymap.SPACE,))),
+        WalkKey("← (arrow left)", keymap.CURSOR_LEFT, "carriage moves one step back"),
+        WalkKey("PRINT", (9, 1), "PRINT function of the typewriter", risky=True),
+    ],
+    [
+        WalkKey("TAB (->| D TAB)", (3, 2), "carriage jumps to the next tab stop"),
+        *[_char(c) for c in "qwertzuiopü+"],
+        WalkKey("<x] (correction)", (9, 2), "correction: one step back, may erase"),
+    ],
+    [
+        WalkKey("CAPS LOCK", keymap.CAPS_LOCK,
+                "caps lock LED goes on and off again (pressed twice)",
+                taps=((keymap.CAPS_LOCK,), (keymap.CAPS_LOCK,))),
+        *[_char(c) for c in "asdfghjklöä#"],
+        WalkKey("RETURN", keymap.RETURN, "carriage return to a new line"),
+    ],
+    [
+        WalkKey("SHIFT (left)", keymap.SHIFT, "tested as Shift + e: prints 'E'", taps=SHIFT_TEST),
+        *[_char(c) for c in "yxcvbnm,.-"],
+        WalkKey("SHIFT (right)", keymap.SHIFT, "tested as Shift + e: prints 'E'", taps=SHIFT_TEST,
+                note="assumed to be on the same pins as the left Shift"),
+    ],
+    [
+        WalkKey("↨ (paper up/down)", (9, 9), "paper feed"),
+        WalkKey("CODE", keymap.CODE, "tested as Code + H: half space step",
+                taps=((keymap.CODE, keymap.BASE["h"]),)),
+        WalkKey("TAB+ / TAB-", (6, 9), "sets a tab stop, nothing printed"),
+        WalkKey("SPACE", keymap.SPACE, "one step to the right"),
+        WalkKey("QUICK ERASE LINE", (8, 9), "erases the current line!", risky=True),
+        WalkKey("RELOC", (9, 8), "relocate: carriage goes back to the last typing position"),
+    ],
+]
+
+ROWS = [0, 1, 2, 3, 6, 7, 8, 9]
+
+
+def all_keys() -> list[WalkKey]:
+    return [k for row in LAYOUT for k in row]
+
+
+def free_positions() -> list[Key]:
+    """Matrix positions without a key on the keyboard."""
+    used = {k.key for k in all_keys()}
+    return [(r, c) for r in ROWS for c in range(10) if (r, c) not in used]
+
+
+@dataclass
+class WalkResult:
+    keyboard: list[tuple[WalkKey, list[Key]]] = field(default_factory=list)
+    typewriter: list[tuple[WalkKey, bool]] = field(default_factory=list)
+    free: list[tuple[Key, str]] = field(default_factory=list)
+
+
+def _line_hints(tested: list[Key], failed: list[Key], rows: dict, cols: dict, side: str) -> list[str]:
+    """Name wires on which every tested key failed (at least two keys)."""
+    hints = []
+    for index, pins, name in ((0, rows, "R"), (1, cols, "L")):
+        total = Counter(k[index] for k in tested)
+        bad = Counter(k[index] for k in failed)
+        for line, n in sorted(bad.items()):
+            if n >= 2 and n == total[line]:
+                hints.append(f"every key on {side} {name}{line} failed: check the {side} "
+                             f"{name}{line} wire on D{pins[line]}")
+    return hints
+
+
+def analyze_walk(result: WalkResult, kb_rows: dict, kb_cols: dict, mb_rows: dict,
+                 mb_cols: dict, analyze_keys) -> tuple[list[str], list[str]]:
+    """Returns (problems, information)."""
+    problems: list[str] = []
+    info: list[str] = []
+
+    # keyboard -> Mega
+    pressed = [(wk, seen) for wk, seen in result.keyboard]
+    if pressed:
+        kb_problems = analyze_keys([(wk.label, wk.key, seen) for wk, seen in pressed])
+        notes = {wk.label: wk.note for wk, _ in pressed if wk.note}
+        for i, p in enumerate(kb_problems):
+            for label, note in notes.items():
+                if p.startswith(f"'{label}'"):
+                    kb_problems[i] = (f"{p} ({note}; if only this key is off, the keyboard "
+                                      f"may simply wire it elsewhere)")
+        problems += kb_problems
+        if not any("rotated by 180" in p for p in kb_problems):
+            failed = [wk.key for wk, seen in pressed if seen[:1] != [wk.key]]
+            problems += _line_hints([wk.key for wk, _ in pressed], failed, kb_rows, kb_cols,
+                                    "keyboard")
+
+    # Mega -> typewriter
+    tested = [(wk, ok) for wk, ok in result.typewriter]
+    for wk, ok in tested:
+        if not ok:
+            r, c = wk.key
+            problems.append(
+                f"Typewriter did not do it for '{wk.label}' (R{r}/L{c}, mainboard pins "
+                f"D{mb_rows[r]} and D{mb_cols[c]}): expected {wk.expect}"
+            )
+    failed = [wk.key for wk, ok in tested if not ok]
+    problems += _line_hints([wk.key for wk, _ in tested], failed, mb_rows, mb_cols, "mainboard")
+    if tested:
+        info.append(f"{len(tested) - len(failed)} of {len(tested)} keys worked on the typewriter")
+
+    # positions without a key
+    for (r, c), what in result.free:
+        if what:
+            info.append(f"R{r}/L{c} (no key on the keyboard, D{mb_rows[r]}/D{mb_cols[c]}) "
+                        f"did: {what}")
+    return problems, info

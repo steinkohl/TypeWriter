@@ -7,7 +7,7 @@ from typewriter.daemon import Config, JobServer, Typewriter
 from typewriter.link import Link, LinkError, morse_text
 from typewriter.sim import FakeMega
 from typewriter.text import decode, prepare
-from typewriter import wiringtest as wt
+from typewriter import keywalk, wiringtest as wt
 
 
 class KeymapTest(unittest.TestCase):
@@ -187,6 +187,42 @@ class WiringTestAnalysis(unittest.TestCase):
         link.command("?")
         self.assertEqual(caps, [True])
         link.close()
+
+
+class KeyWalkTest(unittest.TestCase):
+    PINS = (wt.KB_ROW_PINS, wt.KB_COL_PINS, wt.MB_ROW_PINS, wt.MB_COL_PINS, wt.analyze_keys)
+
+    def test_layout_covers_matrix(self):
+        positions = [k.key for k in keywalk.all_keys()] + keywalk.free_positions()
+        self.assertEqual(len(set(positions)), 80)  # 8 rows x 10 columns
+        self.assertTrue(set(keymap.BASE.values()) <= {k.key for k in keywalk.all_keys()})
+
+    def test_all_good(self):
+        res = keywalk.WalkResult()
+        for wk in keywalk.all_keys():
+            res.keyboard.append((wk, [wk.key]))
+            res.typewriter.append((wk, True))
+        problems, info = keywalk.analyze_walk(res, *self.PINS)
+        self.assertEqual(problems, [])
+        self.assertIn("61 of 61", info[0])
+
+    def test_dead_mainboard_column(self):
+        res = keywalk.WalkResult()
+        for wk in keywalk.all_keys():
+            res.keyboard.append((wk, [wk.key]))
+            res.typewriter.append((wk, wk.key[1] != 7))  # every key on L7 fails
+        problems, _ = keywalk.analyze_walk(res, *self.PINS)
+        self.assertIn("every key on mainboard L7 failed: check the mainboard L7 wire on D13",
+                      problems)
+
+    def test_right_shift_note_and_free_positions(self):
+        res = keywalk.WalkResult()
+        shift = [wk for wk in keywalk.all_keys() if wk.label == "SHIFT (right)"][0]
+        res.keyboard.append((shift, [(8, 8)]))
+        res.free.append(((9, 3), "beep"))
+        problems, info = keywalk.analyze_walk(res, *self.PINS)
+        self.assertIn("same pins as the left Shift", problems[0])
+        self.assertIn("R9/L3", info[0])
 
 
 class DaemonTest(unittest.TestCase):

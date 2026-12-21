@@ -8,6 +8,11 @@ Talks to the Mega directly (stop typewriterd first) and walks through:
   4. print     the Mega types test keys, you type in what appeared on paper
   5. led       caps lock LED and Morse
 
+and, only when asked for (typewriter-test keys):
+
+  keys      every key of the keyboard, top row to bottom row, one at a time:
+            press it, then the Mega presses it towards the typewriter
+
 Each step explains what is wrong, in terms of wires and Mega pins.
 """
 
@@ -20,7 +25,7 @@ import subprocess
 import sys
 import time
 
-from . import keymap
+from . import keymap, keywalk
 from .link import Link, LinkError, resolve_device
 
 # --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
@@ -422,17 +427,104 @@ class Tester:
         self.report("led", problems)
 
 
+    # --- key walk ------------------------------------------------------------
+    def _read_line_showing_keys(self, wk: keywalk.WalkKey) -> tuple[str, list[keymap.Key]]:
+        """Show every key the Mega reports until Enter; returns (line, keys seen)."""
+        seen: list[keymap.Key] = []
+        while True:
+            while not self.events.empty():
+                kind, key = self.events.get_nowait()
+                if kind != "D":
+                    continue
+                r, c = key
+                mark = "✓" if key == wk.key else f"✗ (expected R{wk.key[0]}/L{wk.key[1]})"
+                self.say(f"     Mega sees R{r}/L{c}  [keyboard pins D{KB_ROW_PINS.get(r, '?')} "
+                         f"+ D{KB_COL_PINS.get(c, '?')}]  {mark}")
+                if key not in seen:
+                    seen.append(key)
+            if sys.stdin in select.select([sys.stdin], [], [], 0.1)[0]:
+                return sys.stdin.readline().strip().lower(), seen
+
+    def step_keys(self) -> None:
+        keys = keywalk.all_keys()
+        self.say("\nKey walk: every key, top row to bottom row, left to right.")
+        self.say("   For each key: press it on the keyboard (the typewriter does not react),")
+        self.say("   then Enter. The Mega then presses the same pins towards the typewriter;")
+        self.say("   check what happened and press Enter (n + Enter = wrong, q + Enter = stop).")
+        typing = self.ask("   Let the Mega press each key on the typewriter too (paper in)?") == "y"
+        result = keywalk.WalkResult()
+        self.link.set_passthrough(False)
+        stopped = False
+        try:
+            number = 0
+            for row_index, row in enumerate(keywalk.LAYOUT, 1):
+                self.say(f"\n   --- keyboard row {row_index} of {len(keywalk.LAYOUT)} ---")
+                for wk in row:
+                    number += 1
+                    r, c = wk.key
+                    self.say(f"\n   [{number}/{len(keys)}] {wk.label}   (R{r}/L{c}: keyboard "
+                             f"D{KB_ROW_PINS[r]}+D{KB_COL_PINS[c]}, mainboard "
+                             f"D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
+                    self.say("     Press it on the keyboard, then Enter:")
+                    self.drain()
+                    line, seen = self._read_line_showing_keys(wk)
+                    if line == "q":
+                        stopped = True
+                        break
+                    if not seen:
+                        self.say("     (nothing seen)")
+                    result.keyboard.append((wk, seen))
+                    if not typing:
+                        continue
+                    if wk.risky and self.ask(f"     Let the Mega press it ({wk.expect})?") != "y":
+                        continue
+                    for tap in wk.tap_sequence():
+                        self.link.tap(list(tap), 400)
+                    reply = input(f"     Typewriter should: {wk.expect}.  "
+                                  f"Enter = OK, n = wrong, q = stop: ").strip().lower()
+                    if reply == "q":
+                        stopped = True
+                        break
+                    result.typewriter.append((wk, reply != "n"))
+                if stopped:
+                    break
+
+            free = keywalk.free_positions()
+            if typing and not stopped and self.ask(
+                f"\n   Also let the Mega press the {len(free)} matrix positions that have no "
+                f"key (every row pin against every column pin)?"
+            ) == "y":
+                for r, c in free:
+                    self.say(f"\n   R{r}/L{c}  (mainboard D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
+                    self.link.tap([(r, c)], 400)
+                    what = input("     Enter = nothing happened, otherwise type what "
+                                 "happened (q = stop): ").strip()
+                    if what.lower() == "q":
+                        break
+                    result.free.append(((r, c), what))
+        finally:
+            self.link.set_passthrough(True)
+
+        problems, info = keywalk.analyze_walk(
+            result, KB_ROW_PINS, KB_COL_PINS, MB_ROW_PINS, MB_COL_PINS, analyze_keys
+        )
+        self.say("")
+        self.report("keys", problems, info)
+
+
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
+EXTRA_STEPS = ["keys"]  # long, only when named
 
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="Check the typewriter wiring step by step")
     p.add_argument("steps", nargs="*", metavar="STEP",
-                   help=f"steps to run (default: all): {', '.join(STEPS)}")
+                   help=f"steps to run (default: {', '.join(STEPS)}; "
+                        f"also available: {', '.join(EXTRA_STEPS)})")
     p.add_argument("--device", default="auto", help="serial port of the Mega (%(default)s)")
     a = p.parse_args(argv)
     steps = a.steps or STEPS
-    unknown = [s for s in steps if s not in STEPS]
+    unknown = [s for s in steps if s not in STEPS + EXTRA_STEPS]
     if unknown:
         p.error(f"unknown step(s): {', '.join(unknown)}")
 

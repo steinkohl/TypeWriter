@@ -96,6 +96,13 @@ step by step and names the wires and Mega pins of every problem it finds:
 5. **led** – caps lock LED and Morse
 
 Single steps can be run on their own, e.g. `typewriter-test scan print`.
+
+`typewriter-test keys` goes through **every key** of the keyboard, top row to
+bottom row, left to right, and waits for Enter after each one: press the key
+on the keyboard (the Mega shows which pins it sees), then the Mega presses the
+same pins towards the typewriter and you confirm the result. At the end it can
+also try the 20 matrix positions without a key, so every row pin has been
+tested against every column pin. Wires on which every key fails are named.
 `typewriterd` must be stopped meanwhile (`sudo systemctl stop typewriterd`),
 because it holds the serial port.
 
