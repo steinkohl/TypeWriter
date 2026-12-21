@@ -7,8 +7,11 @@
  * the original build; a released row must rise before the typewriter looks
  * at the next column).
  * "Pressed" is the physical keyboard (if passthrough is on) OR'ed with the
- * keys injected by the Pi. This happens in a pin change interrupt, so it is
- * fast enough for the 200 us strobes no matter what the main loop does.
+ * keys injected by the Pi. This happens in a pin change interrupt that only
+ * looks the answer up in a table prepared by commit(): the rows change about
+ * 1.5 us after the strobe starts. The typewriter's strobes can be as short as
+ * ~100 us and it reads the rows soon after it switches the column, so a
+ * slower answer would show a key in the wrong column.
  *
  * Pins: rows 0,1,2,3,6,7,8,9 -> D22..D29 (PA0..PA7)
  *       cols 0..7            -> D53, D52, D51, D50, D10, D11, D12, D13

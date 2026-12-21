@@ -4,20 +4,59 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
 
+/*
+ * PORTA value for every possible level of the ten column inputs, indexed by
+ * PINB | (PINJ & 3) << 8 (the raw, active low levels). The interrupt only has
+ * to look it up: about 25 cycles (1.5 us) from the strobe to the rows, while
+ * the typewriter's shortest strobes are ~100 us and it reads the rows early.
+ * Aligned to 1 KiB, so the address is just the index with a fixed high part.
+ */
+extern "C" {
+uint8_t twFastTable[1024] __attribute__((aligned(1024), used));
+void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
+}
+
+/*
+ * Fast part of the pin change interrupts (columns 0..7 on PCINT0, 8/9 on
+ * PCINT1): rows out first, then the bookkeeping in __vector_twPcintSlow (which ends
+ * with reti).
+ */
+#define FAST_LOOKUP_ASM                                     \
+	asm volatile(                                           \
+		"push r30\n\t"                                      \
+		"in r30, __SREG__\n\t"                              \
+		"push r30\n\t"                                      \
+		"push r31\n\t"                                      \
+		"lds r31, %[pinj]\n\t"                              \
+		"andi r31, 3\n\t"                                   \
+		"ori r31, hi8(twFastTable)\n\t"                     \
+		"in r30, %[pinb]\n\t"                               \
+		"ld r30, Z\n\t"                                     \
+		"out %[porta], r30\n\t"                             \
+		"pop r31\n\t"                                       \
+		"pop r30\n\t"                                       \
+		"out __SREG__, r30\n\t"                             \
+		"pop r30\n\t"                                       \
+		"jmp __vector_twPcintSlow\n\t"                               \
+		:: [pinj] "n" (_SFR_MEM_ADDR(PINJ)),                \
+		   [pinb] "I" (_SFR_IO_ADDR(PINB)),                 \
+		   [porta] "I" (_SFR_IO_ADDR(PORTA)))
+
+ISR(PCINT0_vect, ISR_NAKED)
+{
+	FAST_LOOKUP_ASM;
+}
+
+ISR(PCINT1_vect, ISR_NAKED)
+{
+	FAST_LOOKUP_ASM;
+}
+
 namespace {
 
 /* ---- shared with the interrupt handler ---- */
-/*
- * What the typewriter shall see, prepared for a fast lookup: the rows for
- * any combination of strobed columns 0..3 / 4..7, and columns 8 and 9.
- */
-volatile uint8_t rowsLo[16];
-volatile uint8_t rowsHi[16];
-volatile uint8_t rows8;
-volatile uint8_t rows9;
-volatile uint8_t prevLo, prevHi;	/* columns low at the last interrupt */
-volatile uint8_t activeLo, activeHi;	/* column(s) the typewriter is reading */
-volatile uint16_t watchMask;		/* column whose strobes are counted */
+volatile uint16_t prevCols;			/* columns low at the last interrupt */
+volatile uint16_t watchMask;		/* column pin whose strobes are counted */
 volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
 
@@ -33,61 +72,84 @@ inline uint8_t pinFor(uint8_t col)
 	return col == swapA ? swapB : col == swapB ? swapA : col;
 }
 
+/*
+ * Which column pin the typewriter is reading for each table index:
+ * a pin, SEL_NONE or SEL_UNION (unexpected combination: answer for all).
+ * The typewriter strobes L9 L8 L7 L5 L4 L3 L2 L1 L0 (L6 never) and only
+ * pulls columns low, so the previous column may still look low for a moment
+ * when the next one starts: of two neighbours in that order, the later one
+ * is being read.
+ */
+#define SEL_NONE 0xFF
+#define SEL_UNION 0xFE
+uint8_t selection[1024];
+const uint8_t STROBE_ORDER[] = { 9, 8, 7, 5, 4, 3, 2, 1, 0 };
+
 uint8_t physical[NUM_COLS];
 uint8_t injected[NUM_COLS];
 bool passthroughOn = true;
 
-/* Strobed columns, bit c = column c (active low on the wires) */
+/* Strobed columns, bit c = column pin c (active low on the wires) */
 inline uint16_t strobedColumns()
 {
 	return (uint8_t) ~PINB | ((uint16_t) (~PINJ & 0x03) << 8);
 }
 
-/*
- * Mirror the matrix to the row lines for the currently strobed column(s).
- * Runs in the pin change interrupts and, with interrupts disabled, whenever
- * the matrix changed. Kept short: the typewriter samples the rows soon
- * after it switches to the next column.
- */
-inline __attribute__((always_inline)) void mirror()
+inline uint16_t tableIndex()
 {
-	uint8_t lo = ~PINB;					/* cols 0..7, active low */
-	uint8_t hi = ~PINJ & 0x03;			/* cols 8, 9 */
+	return PINB | ((uint16_t) (PINJ & 0x03) << 8);
+}
 
-	/*
-	 * Only the column that went low last is being read. The previous one
-	 * may still look low for a few microseconds while its line rises
-	 * (the typewriter only pulls columns low); answering for it too would
-	 * show its keys in the new column as well.
-	 */
-	uint8_t fellLo = lo & ~prevLo;
-	uint8_t fellHi = hi & ~prevHi;
-	uint8_t aLo, aHi;
-	if (fellLo | fellHi) {
-		aLo = fellLo;
-		aHi = fellHi;
-	} else {
-		aLo = activeLo & lo;
-		aHi = activeHi & hi;
+/* the pin read right after pin p, or SEL_NONE */
+uint8_t nextPin(uint8_t p)
+{
+	uint8_t logical = pinFor(p);
+	const uint8_t n = sizeof(STROBE_ORDER);
+	for (uint8_t i = 0; i < n; i++) {
+		if (STROBE_ORDER[i] == logical) {
+			return pinFor(STROBE_ORDER[(i + 1) % n]);
+		}
 	}
-	uint8_t rows = rowsLo[aLo & 0x0F] | rowsHi[__builtin_avr_swap(aLo) & 0x0F];
+	return SEL_NONE;
+}
 
-	if (aHi & 0x01) {
-		rows |= rows8;
+void buildSelection()
+{
+	uint8_t next[NUM_COLS];
+	for (uint8_t p = 0; p < NUM_COLS; p++) {
+		next[p] = nextPin(p);
 	}
-	if (aHi & 0x02) {
-		rows |= rows9;
+	for (uint16_t i = 0; i < 1024; i++) {
+		uint16_t low = ~i & 0x3FF;
+		uint8_t pins[3];
+		uint8_t n = 0;
+		for (uint8_t p = 0; p < NUM_COLS && n < 3; p++) {
+			if (low & ((uint16_t) 1 << p)) {
+				pins[n++] = p;
+			}
+		}
+		uint8_t sel;
+		if (n == 0) {
+			sel = SEL_NONE;
+		} else if (n == 1) {
+			sel = pins[0];
+		} else if (n == 2 && next[pins[0]] == pins[1]) {
+			sel = pins[1];
+		} else if (n == 2 && next[pins[1]] == pins[0]) {
+			sel = pins[0];
+		} else {
+			sel = SEL_UNION;
+		}
+		selection[i] = sel;
 	}
-	/*
-	 * Push-pull like the original build: pressed rows are driven low,
-	 * all others actively high, so a released row rises at once.
-	 */
-	PORTA = ~rows;
-	activeLo = aLo;
-	activeHi = aHi;
+}
 
-	uint16_t now = lo | ((uint16_t) hi << 8);
-	uint16_t prevCols = prevLo | ((uint16_t) prevHi << 8);
+}
+
+/* Bookkeeping after the rows are out: count strobes of the watched column. */
+void __vector_twPcintSlow()
+{
+	uint16_t now = strobedColumns();
 	if (watchMask) {
 		if (now & ~prevCols & watchMask) {
 			watchArmed = 1;				/* strobe of the watched column began */
@@ -98,18 +160,8 @@ inline __attribute__((always_inline)) void mirror()
 			}
 		}
 	}
-	prevLo = lo;
-	prevHi = hi;
+	prevCols = now;
 }
-
-}
-
-ISR(PCINT0_vect)
-{
-	mirror();
-}
-
-ISR(PCINT1_vect, ISR_ALIASOF(PCINT0_vect));
 
 namespace TypewriterPort {
 
@@ -121,6 +173,9 @@ void begin()
 		swapA = a;
 		swapB = b;
 	}
+
+	buildSelection();
+	memset(twFastTable, 0xFF, sizeof(twFastTable));
 
 	/* rows: outputs, released = high */
 	PORTA = 0xFF;
@@ -173,26 +228,34 @@ void commit()
 		uint8_t c = pinFor(p);			/* logical column on that pin */
 		m[p] = injected[c] | (passthroughOn ? physical[c] : 0);
 	}
-	uint8_t lo[16], hi[16];
-	for (uint8_t i = 0; i < 16; i++) {
-		lo[i] = hi[i] = 0;
-		for (uint8_t b = 0; b < 4; b++) {
-			if (i & _BV(b)) {
-				lo[i] |= m[b];
-				hi[i] |= m[b + 4];
+	/*
+	 * Entries are replaced one by one while the interrupt keeps running;
+	 * each single entry is always either the old or the new state.
+	 */
+	for (uint16_t i = 0; i < 1024; i++) {
+		uint8_t sel = selection[i];
+		uint8_t rows;
+		if (sel < NUM_COLS) {
+			rows = m[sel];
+		} else if (sel == SEL_NONE) {
+			rows = 0;
+		} else {
+			rows = 0;
+			uint16_t low = ~i & 0x3FF;
+			for (uint8_t p = 0; p < NUM_COLS; p++) {
+				if (low & ((uint16_t) 1 << p)) {
+					rows |= m[p];
+				}
 			}
 		}
+		/* push-pull: pressed rows low, all others actively high */
+		twFastTable[i] = ~rows;
 	}
 
+	/* the column being read right now gets the new rows at once */
 	uint8_t sreg = SREG;
 	cli();
-	for (uint8_t i = 0; i < 16; i++) {
-		rowsLo[i] = lo[i];
-		rowsHi[i] = hi[i];
-	}
-	rows8 = m[8];
-	rows9 = m[9];
-	mirror();
+	PORTA = twFastTable[tableIndex()];
 	SREG = sreg;
 }
 
@@ -205,6 +268,7 @@ void setColumnSwap(uint8_t a, uint8_t b)
 	swapB = b;
 	eeprom_update_byte(EEPROM_SWAP_A, a);
 	eeprom_update_byte(EEPROM_SWAP_B, b);
+	buildSelection();
 	commit();
 }
 

@@ -231,12 +231,13 @@ on the left with pin 0 on the right makes the typewriter type an "e".
 
 ### How the typewriter scans the keyboard
 
-The mainboard pulls each column low in turn for about 200 µs and checks
+The mainboard pulls each column low in turn (about 100–200 µs each) and checks
 whether a row goes low with it – if so, the key at that crossing is pressed.
 
 The Mega keeps an internal matrix of "which keys should be pressed right now"
 (physical keyboard OR keys tapped by the Pi). A pin change interrupt on the
-column lines immediately pulls the matching rows low on every strobe. That way
+column lines looks the rows up in a prepared table and drives them about
+1.5 µs after every strobe begins. That way
 held keys, Shift, key repeat etc. work exactly as with the original keyboard.
 
 ## Status

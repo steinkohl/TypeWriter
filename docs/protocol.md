@@ -21,7 +21,7 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 | `W` | Diagnostics: electrical self test of the keyboard lines and the mainboard rows. Reports `low <pin>` (line low on its own) and `short <pin> <pin>` (two lines connected), with Arduino pin numbers. No key may be pressed. |
 | `K 0` / `K 1` | Keyboard plug wired normally / rotated by 180° (see [wiring.md](wiring.md#keyboard-plug-rotated-by-180)). Kept in the EEPROM. |
 | `Y <a><b>` / `Y -` | Mainboard column wires `a` and `b` are on each other's pins (`Y 79` = L7 and L9 swapped) / no swap. Kept in the EEPROM; taps and `S` then use the real column numbers. |
-| `?` | Status: `status fw=5 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0 kb=0 mbswap=-`, then `ok`. `kb=1`: rotated keyboard wiring (`K 1`); `mbswap=79`: columns swapped with `Y 79`. |
+| `?` | Status: `status fw=6 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0 kb=0 mbswap=-`, then `ok`. `kb=1`: rotated keyboard wiring (`K 1`); `mbswap=79`: columns swapped with `Y 79`. |
 
 ## Mega → Pi
 

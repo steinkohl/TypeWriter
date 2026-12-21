@@ -175,7 +175,7 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
         info.append(
             f"The previous column still looks low for up to {overlap} µs after the next one "
             f"starts ({multi}x): the typewriter only pulls columns low and the line rises "
-            f"slowly. Firmware 4 handles that; 4.7 kΩ pull-ups from each mainboard column "
+            f"slowly. The firmware handles that; 4.7 kΩ pull-ups from each mainboard column "
             f"wire to 5 V would make the signal cleaner."
         )
     elif multi:

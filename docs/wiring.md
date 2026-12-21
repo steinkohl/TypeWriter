@@ -72,6 +72,28 @@ scan` detects such a swap from the strobe order and offers to set it.
     `build_flags` in `firmware/platformio.ini`.
   - Without these two wires, connect pin 5 straight through as before; only
     the LED features are lost.
+- The pins are tied to fixed ports (the firmware reads/writes whole ports so
+  it reacts fast enough to the typewriter's strobes, which can be as short as ~100 µs). To use other
+  pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`
+  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D38, D39)
+  are set in `CapsLed.cpp` and can be changed freely.
+- The mainboard columns need pin change interrupts, so only certain pins
+  work for them. Port B (D10–D13, D50–D53) and D14/D15 are used; the analog
+  pins A8–A15 (port K) would work too, but are harder to reach. D0/D1 must
+  stay free (USB serial to the Pi). D14/D15 (Serial3) and D50–D53 (SPI, ICSP
+  header) are not needed for anything else.
+- **D13 (column 7)** also drives the "L" LED of the Mega. On a genuine Mega
+  2560 R3 the LED hangs behind a buffer (op-amp) and does not load the pin.
+  On clones with an unbuffered LED, check that column 7 still works; if not,
+  remove the LED's series resistor.
+- Towards the typewriter the rows are driven push-pull, like in the original
+  build: low for a pressed key, actively high otherwise. Merely releasing a
+  row (open drain) was too slow: the typewriter still saw the key when it
+  moved on to the next column, i.e. two keys at once.
+- 5 V logic on the mainboard is assumed (the previous build ran that way). If
+  in doubt, measure a column pin first.
+- The Mega is powered via USB from the Pi. The Pi 5 itself has **no** direct
+  connection to the typewriter (its GPIOs are 3.3 V only).
 
 ### Keyboard plug rotated by 180°
 
@@ -99,25 +121,3 @@ Two things are worse than with the normal wiring:
   **Shift + ä gives ä**, not Ä.
 - The LED has no series resistor on D45, so the firmware lights it through
   the internal pull-up only. It is much dimmer.
-- The pins are tied to fixed ports (the firmware reads/writes whole ports so
-  it reacts fast enough to the typewriter's 200 µs strobes). To use other
-  pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`
-  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D38, D39)
-  are set in `CapsLed.cpp` and can be changed freely.
-- The mainboard columns need pin change interrupts, so only certain pins
-  work for them. Port B (D10–D13, D50–D53) and D14/D15 are used; the analog
-  pins A8–A15 (port K) would work too, but are harder to reach. D0/D1 must
-  stay free (USB serial to the Pi). D14/D15 (Serial3) and D50–D53 (SPI, ICSP
-  header) are not needed for anything else.
-- **D13 (column 7)** also drives the "L" LED of the Mega. On a genuine Mega
-  2560 R3 the LED hangs behind a buffer (op-amp) and does not load the pin.
-  On clones with an unbuffered LED, check that column 7 still works; if not,
-  remove the LED's series resistor.
-- Towards the typewriter the rows are driven push-pull, like in the original
-  build: low for a pressed key, actively high otherwise. Merely releasing a
-  row (open drain) was too slow: the typewriter still saw the key when it
-  moved on to the next column, i.e. two keys at once.
-- 5 V logic on the mainboard is assumed (the previous build ran that way). If
-  in doubt, measure a column pin first.
-- The Mega is powered via USB from the Pi. The Pi 5 itself has **no** direct
-  connection to the typewriter (its GPIOs are 3.3 V only).
