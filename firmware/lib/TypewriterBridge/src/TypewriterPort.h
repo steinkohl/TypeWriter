@@ -38,6 +38,9 @@ void setPassthrough(bool on);
 bool passthrough();
 void commit();
 
+/* Main loop: follow a change of the learned strobe order */
+void poll();
+
 /* Mainboard column wires a and b are swapped (no swap if a == b); EEPROM */
 void setColumnSwap(uint8_t a, uint8_t b);
 bool columnSwap(uint8_t & a, uint8_t & b);
@@ -57,6 +60,8 @@ struct ScanDiag {
 	uint16_t minLowUs;			/* shortest / longest strobe */
 	uint16_t maxLowUs;
 	uint16_t minGapUs;			/* shortest time from a release to the next strobe */
+	uint16_t colMinUs[NUM_COLS];	/* shortest / longest strobe per column */
+	uint16_t colMaxUs[NUM_COLS];
 };
 
 /* Watch the column lines for ms milliseconds (blocks meanwhile) */

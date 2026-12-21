@@ -85,17 +85,6 @@ def parse_swap(value: str | None) -> tuple[int, int] | None:
     return None
 
 
-def detected_swap(scan: dict[str, str]) -> tuple[int, int] | None:
-    """Two mainboard column wires on each other's pins, as seen in the strobe order."""
-    cycle = _cycle([int(ch) for ch in scan.get("order", "")])
-    wrong = {p: m for p, m in _column_wiring(cycle).items() if p != m} if cycle else {}
-    if len(wrong) == 2:
-        (a, b), (c, d) = sorted(wrong.items())
-        if a == d and b == c:
-            return a, b
-    return None
-
-
 def dpin(p) -> str:
     """D<n> for a Mega pin, the name itself otherwise (e.g. GND)."""
     return f"D{p}" if isinstance(p, int) else str(p)
@@ -190,47 +179,16 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
     order = [int(ch) for ch in scan.get("order", "")]
     cycle = _cycle(order)
     if cycle:
-        info.append("Strobe order: " + " ".join(f"L{c}" for c in cycle))
-        mapping = _column_wiring(cycle)
-        wrong = {phys: mega for phys, mega in mapping.items() if phys != mega}
-        if wrong:
-            moves = "; ".join(
-                f"Mainboard L{phys} is wired to D{MB_COL_PINS[mega]} (belongs on "
-                f"D{MB_COL_PINS[phys]})"
-                for phys, mega in sorted(wrong.items(), reverse=True)
-            )
-            hint = ""
-            if detected_swap(scan):
-                a, b = detected_swap(scan)
-                hint = (f" Swap the two wires, or let the firmware swap them "
-                        f"(Y {a}{b}, the test offers it).")
-            problems.append(
-                "The typewriter strobes its columns from L9 down to L0, the Mega sees them "
-                f"in another order. Most likely: {moves}.{hint}"
-            )
+        info.append("Strobe order: " + " ".join(f"L{c}" for c in cycle)
+                    + " (the firmware learns it; it is not a wiring check)")
+    timings = []
+    for c in range(10):
+        lo, _, hi = scan.get(f"u{c}", "").partition("-")
+        if lo.isdigit() and hi.isdigit() and int(hi):
+            timings.append(f"L{c} {lo}-{hi}")
+    if timings:
+        info.append("Strobe length per column (µs): " + ", ".join(timings))
     return problems, info
-
-
-def _column_wiring(cycle: list[int]) -> dict[int, int]:
-    """Best guess which physical column arrives on which Mega column input.
-
-    The typewriter strobes L9 -> L0 (possibly skipping one, usually L6, which
-    has no keys). Tries every alignment of the seen cycle and keeps the one
-    with the most columns on their intended pin.
-    """
-    best: tuple[int, bool, dict[int, int]] | None = None
-    if len(cycle) not in (9, 10) or len(set(cycle)) != len(cycle):
-        return {}
-    skips = [None] if len(cycle) == 10 else list(range(10))
-    for skip in skips:
-        phys = [c for c in range(9, -1, -1) if c != skip]
-        for r in range(len(cycle)):
-            mapping = dict(zip(phys, cycle[r:] + cycle[:r]))
-            score = sum(p == m for p, m in mapping.items())
-            candidate = (score, skip == 6, mapping)
-            if best is None or candidate[:2] > best[:2]:
-                best = candidate
-    return best[2] if best else {}
 
 
 def _cycle(order: list[int]) -> list[int]:
@@ -394,24 +352,13 @@ class Tester:
         input("   Press Enter to start...")
         scan = self.link.scan_diag(500)
         problems, info = analyze_scan(scan)
-        pair = detected_swap(scan)
-        if pair:
-            a, b = pair
-            if MAINBOARD_SWAP is None:
-                new, question = pair, (f"   Let the firmware swap mainboard L{a} and L{b} "
-                                       f"(no rewiring)?")
-            elif set(MAINBOARD_SWAP) == set(pair):
-                new, question = None, (f"   The firmware already swaps L{a}/L{b}, so the wires "
-                                       f"are right now. Switch the software swap off?")
-            else:
-                new, question = None, ""
-            if question and self.ask(question) == "y":
-                self.link.set_column_swap(new)
-                use_mainboard_swap(new)
-                problems = [p for p in problems if "another order" not in p] + [
-                    "Firmware column swap changed (kept in the Mega's EEPROM): run this "
-                    "step again"
-                ]
+        if MAINBOARD_SWAP:
+            a, b = MAINBOARD_SWAP
+            if self.ask(f"   The firmware swaps mainboard L{a} and L{b} (Y {a}{b}). Switch that "
+                        f"off (the strobe order alone does not prove a swap)?") == "y":
+                self.link.set_column_swap(None)
+                use_mainboard_swap(None)
+                info.append("Firmware column swap switched off")
         self.report("scan", problems, info)
 
     def step_keyboard(self) -> None:

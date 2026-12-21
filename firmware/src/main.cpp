@@ -51,6 +51,7 @@ void setup()
 void loop()
 {
 	Protocol::poll();
+	TypewriterPort::poll();
 	if (KeyboardScanner::poll()) {
 		forwardKeyboard();
 	}

@@ -202,6 +202,14 @@ void cmdScan(const char *p)
 	Serial.print(d.maxLowUs);
 	Serial.print(F(" gap_us="));
 	Serial.print(d.minGapUs == 65535 ? -1 : (long) d.minGapUs);
+	for (uint8_t c = 0; c < NUM_COLS; c++) {
+		Serial.print(F(" u"));
+		Serial.print(c);
+		Serial.print('=');
+		Serial.print(d.colMinUs[c]);
+		Serial.print('-');
+		Serial.print(d.colMaxUs[c]);
+	}
 	Serial.print(F(" order="));
 	for (uint8_t i = 0; i < d.orderLen; i++) {
 		Serial.print(d.order[i]);

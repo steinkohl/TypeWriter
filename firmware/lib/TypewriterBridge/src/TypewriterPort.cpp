@@ -55,6 +55,11 @@ ISR(PCINT1_vect, ISR_NAKED)
 namespace {
 
 /* ---- shared with the interrupt handler ---- */
+volatile uint8_t lastFell = 0xFF;	/* column pin strobed last */
+volatile uint8_t learnedNext[NUM_COLS] = {	/* pin strobed after each pin */
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+};
+volatile uint8_t orderChanged;
 volatile uint16_t prevCols;			/* columns low at the last interrupt */
 volatile uint16_t watchMask;		/* column pin whose strobes are counted */
 volatile uint8_t watchArmed;
@@ -75,15 +80,15 @@ inline uint8_t pinFor(uint8_t col)
 /*
  * Which column pin the typewriter is reading for each table index:
  * a pin, SEL_NONE or SEL_UNION (unexpected combination: answer for all).
- * The typewriter strobes L9 L8 L7 L5 L4 L3 L2 L1 L0 (L6 never) and only
- * pulls columns low, so the previous column may still look low for a moment
- * when the next one starts: of two neighbours in that order, the later one
- * is being read.
+ * The typewriter only pulls columns low, so the previous column may still
+ * look low for a moment when the next one starts: of two columns strobed
+ * one after the other, the later one is being read. The strobe order is
+ * learned from the strobes themselves (learnedNext); until it is known, two
+ * low columns get the rows of both.
  */
 #define SEL_NONE 0xFF
 #define SEL_UNION 0xFE
 uint8_t selection[1024];
-const uint8_t STROBE_ORDER[] = { 9, 8, 7, 5, 4, 3, 2, 1, 0 };
 
 uint8_t physical[NUM_COLS];
 uint8_t injected[NUM_COLS];
@@ -100,24 +105,11 @@ inline uint16_t tableIndex()
 	return PINB | ((uint16_t) (PINJ & 0x03) << 8);
 }
 
-/* the pin read right after pin p, or SEL_NONE */
-uint8_t nextPin(uint8_t p)
-{
-	uint8_t logical = pinFor(p);
-	const uint8_t n = sizeof(STROBE_ORDER);
-	for (uint8_t i = 0; i < n; i++) {
-		if (STROBE_ORDER[i] == logical) {
-			return pinFor(STROBE_ORDER[(i + 1) % n]);
-		}
-	}
-	return SEL_NONE;
-}
-
 void buildSelection()
 {
 	uint8_t next[NUM_COLS];
 	for (uint8_t p = 0; p < NUM_COLS; p++) {
-		next[p] = nextPin(p);
+		next[p] = learnedNext[p];
 	}
 	for (uint16_t i = 0; i < 1024; i++) {
 		uint16_t low = ~i & 0x3FF;
@@ -150,6 +142,19 @@ void buildSelection()
 void __vector_twPcintSlow()
 {
 	uint16_t now = strobedColumns();
+	uint16_t fell = now & ~prevCols;
+	if (fell && !(fell & (fell - 1))) {	/* exactly one column started */
+		uint8_t p = 0;
+		while (!(fell & 1)) {
+			fell >>= 1;
+			p++;
+		}
+		if (lastFell < NUM_COLS && learnedNext[lastFell] != p) {
+			learnedNext[lastFell] = p;
+			orderChanged = 1;
+		}
+		lastFell = p;
+	}
 	if (watchMask) {
 		if (now & ~prevCols & watchMask) {
 			watchArmed = 1;				/* strobe of the watched column began */
@@ -259,6 +264,15 @@ void commit()
 	SREG = sreg;
 }
 
+void poll()
+{
+	if (orderChanged) {
+		orderChanged = 0;
+		buildSelection();
+		commit();
+	}
+}
+
 void setColumnSwap(uint8_t a, uint8_t b)
 {
 	if (a >= NUM_COLS || b >= NUM_COLS || a == b) {
@@ -331,6 +345,14 @@ ScanDiag scanDiag(uint16_t ms)
 			uint16_t bit = (uint16_t) 1 << c;
 			if ((rose & bit) && lowSince[c]) {
 				unsigned long w = t - lowSince[c];
+				uint8_t lc = pinFor(c);
+				uint16_t w16 = w > 65535 ? 65535 : w;
+				if (!d.colMinUs[lc] || w16 < d.colMinUs[lc]) {
+					d.colMinUs[lc] = w16;
+				}
+				if (w16 > d.colMaxUs[lc]) {
+					d.colMaxUs[lc] = w16;
+				}
 				if (w < d.minLowUs) {
 					d.minLowUs = w;
 				}

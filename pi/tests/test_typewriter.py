@@ -125,22 +125,12 @@ class WiringTestAnalysis(unittest.TestCase):
 
     def test_scan_problems(self):
         self.assertIn("switched off", wt.analyze_scan(self.scan("", **{f"c{c}": 0 for c in range(10)}))[0][0])
-        problems, _ = wt.analyze_scan(self.scan("9876543201" * 4))
-        self.assertIn("Mainboard L1 is wired to D53 (belongs on D52)", problems[0])
         problems, _ = wt.analyze_scan(self.scan("987654321" * 4, c0=0))
         self.assertIn("Mainboard L0 (D53) is never strobed", problems[0])
-        # column 6 missing is fine, but swapped wires are still found
+        # column 6 missing is fine
         problems, info = wt.analyze_scan(self.scan("987543210" * 4, c6=0))
         self.assertEqual(problems, [])
         self.assertIn("Column 6 has no keys", info[0])
-        problems, _ = wt.analyze_scan(self.scan("987541230" * 4, c6=0))
-        self.assertIn("Mainboard L3 is wired to D52 (belongs on D50)", problems[0])
-        self.assertIn("Mainboard L1 is wired to D50 (belongs on D52)", problems[0])
-        # the real result: L7 and L9 swapped, L6 not strobed
-        problems, _ = wt.analyze_scan(self.scan("954321078" * 4, c6=0))
-        self.assertIn("Mainboard L9 is wired to D13 (belongs on D14); "
-                      "Mainboard L7 is wired to D14 (belongs on D13)", problems[0])
-        # short overlaps are a slow line, long ones a short circuit
         problems, info = wt.analyze_scan(self.scan("9876543210" * 4, multi=227, overlap_us=6))
         self.assertEqual(problems, [])
         self.assertIn("rises slowly", " ".join(info))
@@ -211,9 +201,10 @@ class KeyWalkTest(unittest.TestCase):
     def test_mainboard_swap(self):
         scan = {"ms": "500", "order": "789543210" * 4,
                 **{f"c{c}": "40" for c in range(10) if c != 6}, "c6": "0"}
-        self.assertEqual(wt.detected_swap(scan), (7, 9))
-        self.assertIn("Y 79", " ".join(wt.analyze_scan(scan)[0]))
-        self.assertIsNone(wt.detected_swap({**scan, "order": "987543210" * 4}))
+        problems, info = wt.analyze_scan({**scan, "u0": "108-19428", "u7": "110-120"})
+        self.assertEqual(problems, [])
+        self.assertIn("L0 108-19428", " ".join(info))
+        self.assertIn("L7 L8 L9 L5", " ".join(info))
         try:
             wt.use_mainboard_swap(wt.parse_swap("79"))
             self.assertEqual((wt.MB_COL_PINS[7], wt.MB_COL_PINS[9]), (14, 13))

@@ -40,8 +40,9 @@ Mega is connected to the two keyboard connectors of the mainboard.
 | right | 5 (caps lock LED) | D38, plus 10 kΩ from D38 to GND | PD7 |
 
 Two column wires on each other's pins can stay that way: `Y 79` tells the
-firmware that L7 and L9 are swapped (kept in the EEPROM). `typewriter-test
-scan` detects such a swap from the strobe order and offers to set it.
+firmware that L7 and L9 are swapped (kept in the EEPROM), `Y -` clears it.
+Check a swap with keys (e.g. `typewriter-test printer`), not with the strobe
+order: the typewriter does not strobe strictly from L9 down to L0.
 
 ## Keyboard side
 

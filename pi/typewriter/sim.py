@@ -107,7 +107,8 @@ class FakeMega:
         elif cmd == "S":
             order = "9876543210" * 4
             counts = " ".join(f"c{c}=40" for c in range(10))
-            self._say(f"scan ms=500 {counts} multi=0 overlap_us=0 low_us=196-204 gap_us=8 order={order}")
+            self._say(f"scan ms=500 {counts} multi=0 overlap_us=0 low_us=196-204 gap_us=8 "
+                      + " ".join(f"u{c}=196-204" for c in range(10)) + f" order={order}")
             self._say("ok")
         elif cmd == "W":
             for finding in self.wiring_findings:
