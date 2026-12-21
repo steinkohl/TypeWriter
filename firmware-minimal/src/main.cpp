@@ -2,7 +2,11 @@
  * Minimal TypewriterBridge firmware: the Mega only plays keyboard towards
  * the typewriter mainboard, exactly like the original project did:
  *
- *   - rows are outputs, HIGH when released,
+ *   - rows behave like a real (passive) keyboard: a pressed row is pulled
+ *     LOW, a released row is left open (input, no pull-up), so the
+ *     typewriter can use its lines for other things meanwhile.
+ *     ROWS_PUSH_PULL 1 drives released rows HIGH instead, like the original
+ *     project did,
  *   - to press a key, wait until its column goes LOW, pull the row LOW,
  *     wait until the column goes HIGH again, release the row,
  *   - every key is pressed like that twice,
@@ -24,6 +28,7 @@
 #include <Arduino.h>
 
 #define FW_VERSION "7"
+#define ROWS_PUSH_PULL 0		/* 1: released rows driven HIGH (original project) */
 #define PRESSES 2				/* strobes per key press, like the original */
 #define STROBE_TIMEOUT_MS 200	/* typewriter scans every ~20 ms */
 
@@ -32,6 +37,21 @@ static const uint8_t COL_PIN[10] = { 53, 52, 51, 50, 10, 11, 12, 13, 15, 14 };
 
 static char line[72];
 static uint8_t lineLen;
+
+static void pressRow(uint8_t row)
+{
+	digitalWrite(ROW_PIN[row], LOW);
+	pinMode(ROW_PIN[row], OUTPUT);
+}
+
+static void releaseRow(uint8_t row)
+{
+#if ROWS_PUSH_PULL
+	digitalWrite(ROW_PIN[row], HIGH);
+#else
+	pinMode(ROW_PIN[row], INPUT);	/* open, the typewriter's pull-up takes it */
+#endif
+}
 
 static bool validKey(uint8_t row, uint8_t col)
 {
@@ -61,11 +81,11 @@ static bool strobe(uint8_t col, const uint8_t *rows, uint8_t n)
 		return false;
 	}
 	for (uint8_t i = 0; i < n; i++) {
-		digitalWrite(ROW_PIN[rows[i]], LOW);
+		pressRow(rows[i]);
 	}
 	bool ok = waitColumn(col, HIGH);
 	for (uint8_t i = 0; i < n; i++) {
-		digitalWrite(ROW_PIN[rows[i]], HIGH);
+		releaseRow(rows[i]);
 	}
 	return ok;
 }
@@ -172,8 +192,13 @@ void setup()
 		if (r == 4 || r == 5) {
 			continue;
 		}
+#if ROWS_PUSH_PULL
 		digitalWrite(ROW_PIN[r], HIGH);
 		pinMode(ROW_PIN[r], OUTPUT);
+#else
+		digitalWrite(ROW_PIN[r], LOW);
+		pinMode(ROW_PIN[r], INPUT);
+#endif
 	}
 	Serial.begin(115200);
 	Serial.println(F("hello typewriter-bridge " FW_VERSION " minimal"));

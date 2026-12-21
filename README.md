@@ -86,7 +86,8 @@ keyboard – that is the first test, without any Pi software.
 ### Minimal firmware (troubleshooting)
 
 `firmware-minimal/` is a single-file firmware that only plays keyboard towards
-the typewriter, the way the original project did it: polling instead of
+the typewriter, the way the original project did it (but with open rows like a
+real keyboard instead of driving them HIGH): polling instead of
 interrupts, every key held for exactly one strobe of its column (twice), Shift
 and Code in their own strobe before the key. No keyboard passthrough, no LED.
 It understands `T` and `?`, so `typewriter-test printer` and `typewriterd`
