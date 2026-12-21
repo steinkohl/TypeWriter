@@ -53,7 +53,10 @@ LAYOUT: list[list[WalkKey]] = [
         WalkKey("PRINT", (9, 1), "PRINT function of the typewriter", risky=True),
     ],
     [
-        WalkKey("TAB (->| D TAB)", (3, 2), "carriage jumps to the next tab stop"),
+        WalkKey("TAB (->| D TAB)", (3, 2),
+                "carriage jumps right to the next tab stop (or the right margin), then the "
+                "Mega presses RETURN to bring it back",
+                taps=(((3, 2),), (keymap.RETURN,))),
         *[_char(c) for c in "qwertzuiopü+"],
         WalkKey("<x] (correction)", (9, 2), "correction: one step back, may erase"),
     ],
@@ -97,7 +100,8 @@ def free_positions() -> list[Key]:
 @dataclass
 class WalkResult:
     keyboard: list[tuple[WalkKey, list[Key]]] = field(default_factory=list)
-    typewriter: list[tuple[WalkKey, bool]] = field(default_factory=list)
+    # (key, what happened instead; "" = it did what it should)
+    typewriter: list[tuple[WalkKey, str]] = field(default_factory=list)
     free: list[tuple[Key, str]] = field(default_factory=list)
 
 
@@ -137,15 +141,16 @@ def analyze_walk(result: WalkResult, kb_rows: dict, kb_cols: dict, mb_rows: dict
                                     "keyboard")
 
     # Mega -> typewriter
-    tested = [(wk, ok) for wk, ok in result.typewriter]
-    for wk, ok in tested:
-        if not ok:
+    tested = list(result.typewriter)
+    for wk, what in tested:
+        if what:
             r, c = wk.key
+            instead = "" if what == "n" else f", did instead: {what}"
             problems.append(
                 f"Typewriter did not do it for '{wk.label}' (R{r}/L{c}, mainboard pins "
-                f"D{mb_rows[r]} and D{mb_cols[c]}): expected {wk.expect}"
+                f"D{mb_rows[r]} and D{mb_cols[c]}): expected {wk.expect}{instead}"
             )
-    failed = [wk.key for wk, ok in tested if not ok]
+    failed = [wk.key for wk, what in tested if what]
     problems += _line_hints([wk.key for wk, _ in tested], failed, mb_rows, mb_cols, "mainboard")
     if tested:
         info.append(f"{len(tested) - len(failed)} of {len(tested)} keys worked on the typewriter")

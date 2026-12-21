@@ -443,14 +443,23 @@ class Tester:
                 if key not in seen:
                     seen.append(key)
             if sys.stdin in select.select([sys.stdin], [], [], 0.1)[0]:
-                return sys.stdin.readline().strip().lower(), seen
+                line = sys.stdin.readline().strip().lower()
+                if line == "r":
+                    self.link.tap([keymap.RETURN], 400)
+                    self.say("     (RETURN pressed) Press the key, then Enter:")
+                    continue
+                return line, seen
 
     def step_keys(self) -> None:
         keys = keywalk.all_keys()
         self.say("\nKey walk: every key, top row to bottom row, left to right.")
         self.say("   For each key: press it on the keyboard (the typewriter does not react),")
         self.say("   then Enter. The Mega then presses the same pins towards the typewriter;")
-        self.say("   check what happened and press Enter (n + Enter = wrong, q + Enter = stop).")
+        self.say("   check what happened: Enter = OK, otherwise type what it did instead")
+        self.say("   (e.g. 'printed 8', 'beep', 'nothing'), q = stop.")
+        self.say("   The keyboard is cut off from the typewriter during the walk: type r + Enter")
+        self.say("   at any question and the Mega presses RETURN (e.g. after a beep at the margin).")
+        self.say("   Start with the carriage at the left margin.")
         typing = self.ask("   Let the Mega press each key on the typewriter too (paper in)?") == "y"
         result = keywalk.WalkResult()
         self.link.set_passthrough(False)
@@ -480,12 +489,17 @@ class Tester:
                         continue
                     for tap in wk.tap_sequence():
                         self.link.tap(list(tap), 400)
-                    reply = input(f"     Typewriter should: {wk.expect}.  "
-                                  f"Enter = OK, n = wrong, q = stop: ").strip().lower()
-                    if reply == "q":
+                    while True:
+                        reply = input(f"     Typewriter should: {wk.expect}.\n"
+                                      f"     Enter = OK, else what it did (r = RETURN, "
+                                      f"q = stop): ").strip()
+                        if reply.lower() != "r":
+                            break
+                        self.link.tap([keymap.RETURN], 400)
+                    if reply.lower() == "q":
                         stopped = True
                         break
-                    result.typewriter.append((wk, reply != "n"))
+                    result.typewriter.append((wk, reply))
                 if stopped:
                     break
 
@@ -497,8 +511,12 @@ class Tester:
                 for r, c in free:
                     self.say(f"\n   R{r}/L{c}  (mainboard D{MB_ROW_PINS[r]}+D{MB_COL_PINS[c]})")
                     self.link.tap([(r, c)], 400)
-                    what = input("     Enter = nothing happened, otherwise type what "
-                                 "happened (q = stop): ").strip()
+                    while True:
+                        what = input("     Enter = nothing happened, otherwise type what "
+                                     "happened (r = RETURN, q = stop): ").strip()
+                        if what.lower() != "r":
+                            break
+                        self.link.tap([keymap.RETURN], 400)
                     if what.lower() == "q":
                         break
                     result.free.append(((r, c), what))

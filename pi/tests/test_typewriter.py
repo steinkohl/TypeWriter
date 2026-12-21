@@ -201,7 +201,7 @@ class KeyWalkTest(unittest.TestCase):
         res = keywalk.WalkResult()
         for wk in keywalk.all_keys():
             res.keyboard.append((wk, [wk.key]))
-            res.typewriter.append((wk, True))
+            res.typewriter.append((wk, ""))
         problems, info = keywalk.analyze_walk(res, *self.PINS)
         self.assertEqual(problems, [])
         self.assertIn("61 of 61", info[0])
@@ -210,7 +210,7 @@ class KeyWalkTest(unittest.TestCase):
         res = keywalk.WalkResult()
         for wk in keywalk.all_keys():
             res.keyboard.append((wk, [wk.key]))
-            res.typewriter.append((wk, wk.key[1] != 7))  # every key on L7 fails
+            res.typewriter.append((wk, "beep" if wk.key[1] == 7 else ""))  # every key on L7 fails
         problems, _ = keywalk.analyze_walk(res, *self.PINS)
         self.assertIn("every key on mainboard L7 failed: check the mainboard L7 wire on D13",
                       problems)
