@@ -1,6 +1,5 @@
 #include "TypewriterPort.h"
 
-#include <avr/eeprom.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
 
@@ -66,18 +65,6 @@ volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
 
 /* ---- main loop only ---- */
-/* (bytes 1/2 held a column swap in an earlier version: ignored on purpose) */
-#define EEPROM_SWAP_A ((uint8_t *) 3)
-#define EEPROM_SWAP_B ((uint8_t *) 4)
-#define NO_SWAP 0xFF
-uint8_t swapA = NO_SWAP, swapB = NO_SWAP;	/* mainboard column wires swapped */
-
-/* Mega column pin for logical column col, and vice versa (a swap is its own inverse) */
-inline uint8_t pinFor(uint8_t col)
-{
-	return col == swapA ? swapB : col == swapB ? swapA : col;
-}
-
 /*
  * Which column pin the typewriter is reading for each table index:
  * a pin, SEL_NONE or SEL_UNION (unexpected combination: answer for all).
@@ -173,13 +160,6 @@ namespace TypewriterPort {
 
 void begin()
 {
-	uint8_t a = eeprom_read_byte(EEPROM_SWAP_A);
-	uint8_t b = eeprom_read_byte(EEPROM_SWAP_B);
-	if (a < NUM_COLS && b < NUM_COLS && a != b) {
-		swapA = a;
-		swapB = b;
-	}
-
 	buildSelection();
 	memset(twFastTable, 0xFF, sizeof(twFastTable));
 
@@ -229,10 +209,9 @@ bool passthrough()
 
 void commit()
 {
-	uint8_t m[NUM_COLS];				/* indexed by Mega column pin */
-	for (uint8_t p = 0; p < NUM_COLS; p++) {
-		uint8_t c = pinFor(p);			/* logical column on that pin */
-		m[p] = injected[c] | (passthroughOn ? physical[c] : 0);
+	uint8_t m[NUM_COLS];
+	for (uint8_t c = 0; c < NUM_COLS; c++) {
+		m[c] = injected[c] | (passthroughOn ? physical[c] : 0);
 	}
 	/*
 	 * Entries are replaced one by one while the interrupt keeps running;
@@ -274,31 +253,11 @@ void poll()
 	}
 }
 
-void setColumnSwap(uint8_t a, uint8_t b)
-{
-	if (a >= NUM_COLS || b >= NUM_COLS || a == b) {
-		a = b = NO_SWAP;
-	}
-	swapA = a;
-	swapB = b;
-	eeprom_update_byte(EEPROM_SWAP_A, a);
-	eeprom_update_byte(EEPROM_SWAP_B, b);
-	buildSelection();
-	commit();
-}
-
-bool columnSwap(uint8_t & a, uint8_t & b)
-{
-	a = swapA;
-	b = swapB;
-	return swapA != NO_SWAP;
-}
-
 void watchColumn(uint8_t col)
 {
 	uint8_t sreg = SREG;
 	cli();
-	watchMask = (uint16_t) 1 << pinFor(col);
+	watchMask = (uint16_t) 1 << col;
 	watchArmed = 0;
 	hits = 0;
 	SREG = sreg;
@@ -346,7 +305,7 @@ ScanDiag scanDiag(uint16_t ms)
 			uint16_t bit = (uint16_t) 1 << c;
 			if ((rose & bit) && lowSince[c]) {
 				unsigned long w = t - lowSince[c];
-				uint8_t lc = pinFor(c);
+				uint8_t lc = c;
 				uint16_t w16 = w > 65535 ? 65535 : w;
 				if (!d.colMinUs[lc] || w16 < d.colMinUs[lc]) {
 					d.colMinUs[lc] = w16;
@@ -367,7 +326,7 @@ ScanDiag scanDiag(uint16_t ms)
 			uint16_t bit = (uint16_t) 1 << c;
 			if (fell & bit) {
 				lowSince[c] = t;
-				uint8_t logical = pinFor(c);
+				uint8_t logical = c;
 				if (d.count[logical] < 65535) {
 					d.count[logical]++;
 				}

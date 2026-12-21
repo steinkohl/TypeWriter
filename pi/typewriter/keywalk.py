@@ -177,7 +177,7 @@ def analyze_walk(result: WalkResult, kb_rows: dict, kb_cols: dict, mb_rows: dict
                     kb_problems[i] = (f"{p} ({note}; if only this key is off, the keyboard "
                                       f"may simply wire it elsewhere)")
         problems += kb_problems
-        if not any("rotated by 180" in p for p in kb_problems):
+        if not any("turned by 180" in p for p in kb_problems):
             failed = [wk.key for wk, seen in pressed if seen[:1] != [wk.key]]
             problems += _line_hints([wk.key for wk, _ in pressed], failed, kb_rows, kb_cols,
                                     "keyboard")

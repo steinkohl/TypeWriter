@@ -176,14 +176,6 @@ class Link:
     def set_hold_scans(self, scans: int) -> None:
         self.command(f"H {scans}")
 
-    def set_keyboard_rotated(self, rotated: bool) -> None:
-        """Keyboard plug wired rotated by 180° (firmware 5, kept in its EEPROM)."""
-        self.command(f"K {1 if rotated else 0}")
-
-    def set_column_swap(self, pair: tuple[int, int] | None) -> None:
-        """Two mainboard column wires swapped (firmware 5, kept in its EEPROM)."""
-        self.command(f"Y {pair[0]}{pair[1]}" if pair else "Y -")
-
     def set_led(self, mode: str) -> None:
         """Caps lock LED: "auto" (mirrors the typewriter), "on" or "off"."""
         self.command(f"L {LED_MODES[mode]}")

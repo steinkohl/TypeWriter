@@ -108,7 +108,7 @@ class LedTest(unittest.TestCase):
 class WiringTestAnalysis(unittest.TestCase):
     def test_wiring_findings(self):
         problems = wt.analyze_wiring(["low 30", "short 22 23", "short 37 49"])
-        self.assertIn("Keyboard R9 (D30)", problems[0])
+        self.assertIn("Keyboard L0 (D30)", problems[0])
         self.assertIn("Mainboard R0 (D22) and Mainboard R1 (D23)", problems[1])
         self.assertIn("key is held", problems[2])
 
@@ -140,7 +140,7 @@ class WiringTestAnalysis(unittest.TestCase):
     def test_keys(self):
         self.assertEqual(wt.analyze_keys([("q", (1, 2), [(1, 2)])]), [])
         problems = wt.analyze_keys([("q", (1, 2), [(2, 2)]), ("1", (0, 0), [])])
-        self.assertIn("row R1 should arrive on D36, but arrives on D35", problems[0])
+        self.assertIn("row R1 should arrive on D41, but arrives on D42", problems[0])
         self.assertIn("nothing arrived", problems[1])
         self.assertIn("several keys", wt.analyze_keys([("e", (0, 3), [(0, 3), (0, 2)])])[0])
         # the real result of a keyboard plug turned around
@@ -149,7 +149,7 @@ class WiringTestAnalysis(unittest.TestCase):
                    ("+", (8, 2), [(7, 1)]), ("Backspace", (9, 2), [(7, 0)])]
         problems = wt.analyze_keys(rotated)
         self.assertEqual(len(problems), 1)
-        self.assertIn("rotated by 180", problems[0])
+        self.assertIn("turned by 180", problems[0])
 
     def test_printout(self):
         self.assertEqual(wt.analyze_printout("1 2 q z a ö y m +"), [])
@@ -198,43 +198,19 @@ class KeyWalkTest(unittest.TestCase):
         ref = keywalk.grid_reference(grid, wt.MB_ROW_PINS, wt.MB_COL_PINS)
         self.assertIn("    q  w  e  r  t  z  u  i  o  p  ü  +", ref)
 
-    def test_mainboard_swap(self):
+    def test_scan_timings(self):
         scan = {"ms": "500", "order": "789543210" * 4,
                 **{f"c{c}": "40" for c in range(10) if c != 6}, "c6": "0"}
         problems, info = wt.analyze_scan({**scan, "u0": "108-19428", "u7": "110-120"})
         self.assertEqual(problems, [])
         self.assertIn("L0 108-19428", " ".join(info))
         self.assertIn("L7 L8 L9 L5", " ".join(info))
-        try:
-            wt.use_mainboard_swap(wt.parse_swap("79"))
-            self.assertEqual((wt.MB_COL_PINS[7], wt.MB_COL_PINS[9]), (14, 13))
-        finally:
-            wt.use_mainboard_swap(None)
-        self.assertEqual(wt.MB_COL_PINS[7], 13)
-        fake = FakeMega()
-        link = Link(fake)
-        link.set_column_swap((7, 9))
-        self.assertEqual(link.query_status()["mbswap"], "79")
-        link.set_column_swap(None)
-        self.assertEqual(link.query_status()["mbswap"], "-")
-        link.close()
 
-    def test_rotated_keyboard_tables(self):
-        try:
-            wt.use_keyboard_wiring(True)
-            self.assertEqual(wt.KB_ROW_PINS[0], 40)
-            self.assertEqual(wt.pin("GND"), "Keyboard L5 (GND)")
-            # with the firmware rotated, a rotated result means the plug was turned back
-            res = [(l, k, [(9 - k[1], 9 - k[0])]) for l, k in wt.KEYBOARD_KEYS]
-            self.assertIn("K 0", wt.analyze_keys(res)[0])
-        finally:
-            wt.use_keyboard_wiring(False)
-        self.assertEqual(wt.KB_ROW_PINS[0], 37)
-        fake = FakeMega()
-        link = Link(fake)
-        link.set_keyboard_rotated(True)
-        self.assertEqual(link.query_status()["kb"], "1")
-        link.close()
+    def test_keyboard_pins(self):
+        self.assertEqual(wt.pin(40), "Keyboard R0 (D40)")
+        self.assertEqual(wt.pin("GND"), "Keyboard L5 (GND)")
+        res = [(l, k, [(9 - k[1], 9 - k[0])]) for l, k in wt.KEYBOARD_KEYS]
+        self.assertIn("Turn the keyboard plug around", wt.analyze_keys(res)[0])
 
     def test_all_good(self):
         res = keywalk.WalkResult()

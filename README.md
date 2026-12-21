@@ -101,8 +101,7 @@ Two key-by-key tests go through **every key**, top row to bottom row, left to
 right; run them by name:
 
 - `typewriter-test scanner` (keyboard → Mega): press each key, then Enter. The
-  Mega shows which pins it sees. If the keyboard plug turns out to be rotated
-  by 180°, the test offers to switch the firmware over instead of rewiring.
+  Mega shows which pins it sees.
 - `typewriter-test printer` (Mega → typewriter): prints every character key
   as a grid, one line per keyboard row, and shows the expected page with the
   pins of every key; a photo of the page is enough to compare. Then it tries

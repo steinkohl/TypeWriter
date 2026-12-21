@@ -22,9 +22,9 @@ struct PortRegs {
 
 const PortRegs PORTS[NUM_PORTS] = {
 	{ &PINA, &DDRA, &PORTA, 0xFF },	/* mainboard rows  D22..D29 */
-	{ &PINC, &DDRC, &PORTC, 0xFF },	/* keyboard rows   D37..D30 */
-	{ &PINL, &DDRL, &PORTL, 0xFF },	/* keyboard cols   D49..D42 */
-	{ &PING, &DDRG, &PORTG, 0x03 },	/* keyboard cols   D41, D40 */
+	{ &PINC, &DDRC, &PORTC, 0xFF },	/* keyboard cols   D37..D30 */
+	{ &PINL, &DDRL, &PORTL, 0xFF },	/* keyboard rows   D49..D42 */
+	{ &PING, &DDRG, &PORTG, 0x03 },	/* keyboard rows   D41, D40 */
 };
 
 const Line LINES[] = {

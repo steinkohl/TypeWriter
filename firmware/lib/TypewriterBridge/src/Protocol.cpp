@@ -1,7 +1,6 @@
 #include "Protocol.h"
 
 #include "CapsLed.h"
-#include "KeyboardScanner.h"
 #include "Matrix.h"
 #include "Morse.h"
 #include "Tapper.h"
@@ -113,36 +112,6 @@ void cmdLed(const char *p)
 	ok();
 }
 
-/* K 0|1: keyboard plug wired normally / rotated by 180° (kept in EEPROM) */
-void cmdKeyboard(const char *p)
-{
-	p = skipSpaces(p);
-	if ((*p != '0' && *p != '1') || *skipSpaces(p + 1)) {
-		Serial.println(F("err arg"));
-		return;
-	}
-	KeyboardScanner::setRotated(*p == '1', true);
-	CapsLed::reconfigure();
-	ok();
-}
-
-/* Y <a><b>: mainboard column wires a and b are swapped; "Y -": none */
-void cmdColumnSwap(const char *p)
-{
-	p = skipSpaces(p);
-	if (*p == '-' && !*skipSpaces(p + 1)) {
-		TypewriterPort::setColumnSwap(0, 0);
-		ok();
-		return;
-	}
-	if (!isDigitChar(p[0]) || !isDigitChar(p[1]) || p[0] == p[1] || *skipSpaces(p + 2)) {
-		Serial.println(F("err arg"));
-		return;
-	}
-	TypewriterPort::setColumnSwap(p[0] - '0', p[1] - '0');
-	ok();
-}
-
 /* M [unit_ms] <text>: blink text as Morse code; "M" alone stops */
 void cmdMorse(const char *p)
 {
@@ -244,17 +213,7 @@ void cmdStatus()
 	Serial.print(F(" morse="));
 	Serial.print(Morse::busy()? 1 : 0);
 	Serial.print(F(" caps="));
-	Serial.print(CapsLed::capsLock()? 1 : 0);
-	Serial.print(F(" kb="));
-	Serial.print(KeyboardScanner::rotated()? 1 : 0);
-	Serial.print(F(" mbswap="));
-	uint8_t a, b;
-	if (TypewriterPort::columnSwap(a, b)) {
-		Serial.print(a);
-		Serial.println(b);
-	} else {
-		Serial.println('-');
-	}
+	Serial.println(CapsLed::capsLock()? 1 : 0);
 	ok();
 }
 
@@ -279,12 +238,6 @@ void handleLine(const char *p)
 		break;
 	case 'L':
 		cmdLed(p + 1);
-		break;
-	case 'K':
-		cmdKeyboard(p + 1);
-		break;
-	case 'Y':
-		cmdColumnSwap(p + 1);
 		break;
 	case 'M':
 		cmdMorse(p + 1);
