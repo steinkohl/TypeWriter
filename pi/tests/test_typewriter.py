@@ -207,9 +207,12 @@ class KeyWalkTest(unittest.TestCase):
         self.assertIn("L7 L8 L9 L5", " ".join(info))
         problems, _ = wt.analyze_scan({**scan, "u9": "150-19428"})
         self.assertIn("L9 stays low", problems[0])
-        self.assertIn("push-pull rows disturb", wt.compare_scans(problems, []))
-        self.assertIn("not the cause", wt.compare_scans(problems, problems))
-        self.assertEqual(wt.compare_scans([], []), "")
+        released = {**scan, "u1": "132-144"}
+        self.assertEqual(wt.scan_differences(released, released), [])
+        driven = {**released, "c1": "18", "u1": "156-188"}
+        diffs = wt.scan_differences(driven, released)
+        self.assertIn("L1 strobed 18x instead of 40x", diffs[0])
+        self.assertIn("L1 up to 188 instead of 144", diffs[1])
 
     def test_keyboard_pins(self):
         self.assertEqual(wt.pin(40), "Keyboard R0 (D40)")

@@ -160,16 +160,24 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
     return problems, info
 
 
-def compare_scans(problems_driven: list[str], problems_released: list[str]) -> str:
-    """What the difference between driven and released rows says ("" = nothing)."""
-    if problems_driven and not problems_released:
-        return ("The typewriter scans normally while the Mega releases the rows, but not "
-                "while it drives them: the push-pull rows disturb the typewriter. Check that "
-                "no row wire (right connector) is on a column pin of the mainboard.")
-    if problems_driven and problems_released:
-        return ("The scan looks the same with the rows released, so the Mega's rows are not "
-                "the cause.")
-    return ""
+def _strobe_max(scan: dict[str, str], c: int) -> int:
+    hi = scan.get(f"u{c}", "").partition("-")[2]
+    return int(hi) if hi.isdigit() else 0
+
+
+def scan_differences(driven: dict[str, str], released: dict[str, str]) -> list[str]:
+    """How the scan with driven rows differs from the one with released rows."""
+    diffs = []
+    for c in range(10):
+        n_d, n_r = int(driven.get(f"c{c}", "0")), int(released.get(f"c{c}", "0"))
+        if n_r and n_d < n_r * 0.8:
+            diffs.append(f"L{c} strobed {n_d}x instead of {n_r}x")
+    longer = [f"L{c} up to {_strobe_max(driven, c)} instead of {_strobe_max(released, c)} µs"
+              for c in range(9)
+              if _strobe_max(released, c) and _strobe_max(driven, c) > _strobe_max(released, c) + 20]
+    if longer:
+        diffs.append("strobes longer: " + ", ".join(longer))
+    return diffs
 
 
 def _cycle(order: list[int]) -> list[int]:
@@ -291,6 +299,17 @@ class Tester:
         else:
             self.say("   ✓ OK")
 
+    def _keys_still_down(self) -> set:
+        """Keys pressed and not released according to the queued events."""
+        down = set()
+        while not self.events.empty():
+            kind, key = self.events.get_nowait()
+            if kind == "D":
+                down.add(key)
+            elif kind == "U":
+                down.discard(key)
+        return down
+
     def drain(self) -> None:
         while not self.events.empty():
             self.events.get_nowait()
@@ -322,16 +341,38 @@ class Tester:
         self.say("   Typewriter ON, do not touch the keyboard.")
         input("   Press Enter to start...")
         driven = self.link.scan_diag(500)
+        self.link.set_passthrough(False)
+        try:
+            no_pass = self.link.scan_diag(500)
+        finally:
+            self.link.set_passthrough(True)
         released = self.link.scan_diag(500, released=True)
-        problems, info = analyze_scan(driven)
-        problems_z, info_z = analyze_scan(released)
-        self.say("   -- rows driven by the Mega (normal operation) --")
-        self.report("scan", problems, info)
-        self.say("   -- rows released (Mega pins high impedance) --")
-        self.report("scan, rows released", problems_z, info_z)
-        verdict = compare_scans(problems, problems_z)
-        if verdict:
-            self.report("scan", [verdict])
+        held = sorted(self._keys_still_down())
+        if held:
+            self.report("scan", [f"The Mega sees keyboard keys pressed although nobody touches "
+                                 f"the keyboard: {', '.join(describe_key(k) for k in held)}"])
+        runs = [("rows driven, keyboard passed through (normal operation)", "scan", driven),
+                ("rows driven, keyboard not passed through", "scan, no passthrough", no_pass),
+                ("rows released (Mega pins high impedance)", "scan, rows released", released)]
+        for title, step, scan in runs:
+            self.say(f"   -- {title} --")
+            problems, info = analyze_scan(scan)
+            self.report(step, problems, info)
+        d_pass = scan_differences(driven, released)
+        d_nopass = scan_differences(no_pass, released)
+        if d_pass and not d_nopass:
+            self.report("scan", [
+                "Only with the keyboard passed through does the typewriter scan differently ("
+                + "; ".join(d_pass) + "): the Mega passes on a key nobody presses. Run the "
+                "'scanner' step to find it."])
+        elif d_nopass:
+            self.report("scan", [
+                "With the Mega driving the rows high, the typewriter scans differently ("
+                + "; ".join(d_nopass) + "). It reacts to the driven rows, so the rows "
+                "should only be pulled low and otherwise released (open drain)."])
+        else:
+            self.report("scan", [], ["Driven or released rows make no difference: the "
+                                     "typewriter scans this way by itself."])
 
     def step_keyboard(self) -> None:
         self.say("\n3) Keyboard -> Mega")
