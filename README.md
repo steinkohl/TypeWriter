@@ -99,6 +99,11 @@ cd firmware-minimal && pio run -t upload
 
 Flash `firmware/` again to get the full bridge back.
 
+### Logic analyzer firmware (troubleshooting)
+
+`firmware-la/` turns the Mega into a SUMP logic analyzer on the mainboard
+lines for PulseView / sigrok-cli: see [firmware-la/README.md](firmware-la/README.md).
+
 ### 3. Check the wiring
 
 `typewriter-test` (installed in step 4, or run as
