@@ -414,6 +414,33 @@ class Tester:
             self.link.set_passthrough(True)
         self.report("keyboard", analyze_keys(results))
 
+    def step_timing(self) -> None:
+        self.say("\nTiming experiment (minimal firmware): the same line with different timings.")
+        self.say(f"   Each line should read  {TIMING_TEXT}")
+        self.say("   If a line leaves the typewriter in a strange mode (CODE, caps, beeping),")
+        self.say("   switch it off and on before the next line.")
+        lines = []
+        try:
+            for n, (label, delay, hold, presses, pp) in enumerate(TIMING_VARIANTS, 1):
+                answer = input(f"\n   Line {n}: {label}\n   Enter = print, s = skip, q = stop: ")
+                if answer.strip().lower() == "q":
+                    break
+                if answer.strip().lower() == "s":
+                    continue
+                self.link.command(f"D {delay} {hold} {presses} {pp}")
+                self.link.tap([keymap.RETURN], 400)
+                for ch in TIMING_TEXT:
+                    try:
+                        self.link.tap([keymap.BASE[ch]], 250)
+                    except LinkError as exc:
+                        self.say(f"     {ch}: {exc}")
+                self.link.tap([keymap.RETURN], 400)
+                printed = input("   What is on the paper? ('|' for a strike between letters): ")
+                lines.append(f"line {n} ({label}): {printed.strip()}")
+        finally:
+            self.link.command("D 0 0 2 0")
+        self.report("timing", [], lines)
+
     def step_print(self) -> None:
         self.say("\n4) Mega -> typewriter")
         self.say("   Paper in, typewriter ON. The Mega will type:  " + " ".join(PRINT_KEYS))
@@ -616,7 +643,22 @@ class Tester:
         self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["scanner", "printer"]  # key-by-key, only when named
+EXTRA_STEPS = ["scanner", "printer", "timing"]  # only when named
+
+# Timing experiment (minimal firmware, command D): which press timing
+# makes the typewriter read the keys right? (label, delay_us, hold_us,
+# presses, push_pull); hold 0 = until the column rises.
+TIMING_VARIANTS = [
+    ("as now: press at strobe start, release at strobe end, 2x", 0, 0, 2, 0),
+    ("pressed 1x", 0, 0, 1, 0),
+    ("pressed 4x", 0, 0, 4, 0),
+    ("press 30 us after strobe start", 30, 0, 2, 0),
+    ("release 80 us after strobe start (before its end)", 0, 80, 2, 0),
+    ("release 40 us after strobe start", 0, 40, 2, 0),
+    ("press 30 us late, release 60 us later", 30, 60, 2, 0),
+    ("rows driven high when released (original project)", 0, 0, 2, 1),
+]
+TIMING_TEXT = "1234567890"
 
 
 def main(argv=None) -> None:
@@ -656,9 +698,13 @@ def main(argv=None) -> None:
         if int(status.get("fw", "0")) < 11:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
-        if status.get("minimal") == "1" and set(steps) - {"printer"}:
-            sys.exit("The minimal firmware is on the Mega. It can only type (step 'printer'). "
+        if status.get("minimal") == "1" and set(steps) - {"printer", "timing"}:
+            sys.exit("The minimal firmware is on the Mega. It can only type (steps 'printer' "
+                     "and 'timing'). "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")
+        if "timing" in steps and status.get("minimal") != "1":
+            sys.exit("The step 'timing' needs the minimal firmware: "
+                     "cd firmware-minimal && pio run -t upload")
         tester = Tester(link, events)
         for step in steps:
             try:
