@@ -147,6 +147,16 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
             timings.append(f"L{c} {lo}-{hi}")
     if timings:
         info.append("Strobe length per column (µs): " + ", ".join(timings))
+    held = [c for c in range(10) if scan.get(f"u{c}", "").partition("-")[2].isdigit()
+            and int(scan[f"u{c}"].partition("-")[2]) > 1000]
+    if held:
+        problems.append(
+            "Column " + ", ".join(f"L{c}" for c in held) + " stays low for more than 1 ms. "
+            "A healthy KX-R191 strobes every column L9 … L0 for about 200 µs each. A column "
+            "held low means the typewriter believes a key is pressed: something pulls a "
+            "mainboard row (right connector) low. Unplug the D38 wire (mainboard pin 5, "
+            "caps LED, with its 10 kΩ pull-down) first, then check the row wires for shorts."
+        )
     return problems, info
 
 

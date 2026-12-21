@@ -201,10 +201,12 @@ class KeyWalkTest(unittest.TestCase):
     def test_scan_timings(self):
         scan = {"ms": "500", "order": "789543210" * 4,
                 **{f"c{c}": "40" for c in range(10) if c != 6}, "c6": "0"}
-        problems, info = wt.analyze_scan({**scan, "u0": "108-19428", "u7": "110-120"})
+        problems, info = wt.analyze_scan({**scan, "u0": "108-190", "u7": "110-120"})
         self.assertEqual(problems, [])
-        self.assertIn("L0 108-19428", " ".join(info))
+        self.assertIn("L0 108-190", " ".join(info))
         self.assertIn("L7 L8 L9 L5", " ".join(info))
+        problems, _ = wt.analyze_scan({**scan, "u9": "150-19428"})
+        self.assertIn("L9 stays low", problems[0])
 
     def test_keyboard_pins(self):
         self.assertEqual(wt.pin(40), "Keyboard R0 (D40)")
