@@ -272,6 +272,7 @@ static void cmdConnections()
 		pinMode(TEST_PINS[i], INPUT);
 	}
 	releaseAll();
+	pinMode(44, OUTPUT);	/* keyboard R4 back to GND (setup) */
 	Serial.println(F("ok"));
 }
 
@@ -318,6 +319,14 @@ void setup()
 		colMask[c] = digitalPinToBitMask(COL_PIN[c]);
 	}
 	releaseAll();
+	/*
+	 * Keyboard LED test: keyboard R4 (D44) to GND, keyboard R5 (D45) left
+	 * open. With the mainboard R5 wire on D45 as well, the typewriter sees
+	 * the keyboard's LED on its pin 5 exactly as with the keyboard plugged in.
+	 */
+	digitalWrite(44, LOW);
+	pinMode(44, OUTPUT);
+	pinMode(45, INPUT);
 	Serial.begin(115200);
 	Serial.println(F("hello typewriter-bridge " FW_VERSION " minimal"));
 }
