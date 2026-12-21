@@ -587,9 +587,9 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 7:
-            sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
-                     f"one: cd firmware && pio run -t upload")
+        if int(status.get("fw", "0")) < 8:
+            sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
+                     f"read on D2), flash the current one: cd firmware && pio run -t upload")
         if status.get("minimal") == "1" and set(steps) - {"printer"}:
             sys.exit("The minimal firmware is on the Mega. It can only type (step 'printer'). "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")

@@ -144,6 +144,18 @@ TYPEWRITERD_OPTS="--device /dev/ttyACM0 --width 65 --key-gap 90"
 
 All options: `typewriterd --help`.
 
+### Updating
+
+`install.sh` copies the Python code into `/opt/typewriter/venv`, so a
+`git pull` alone does not change `typewriter-test` or `typewriterd`. After
+pulling, flash the firmware and install again:
+
+```bash
+git pull
+(cd firmware && pio run -t upload)
+(cd pi && sudo ./install.sh --cups)
+```
+
 ## Printing
 
 ```bash

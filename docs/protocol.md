@@ -19,7 +19,7 @@ The Pi always sends exactly one command and waits for `ok` or `err …`
 | `M [unit_ms] <text>` | Blink `<text>` as Morse code on the caps lock LED (A–Z, 0–9, spaces; max. 60 characters). `unit_ms` is the length of a dot (20–2000, default 120). Answers `ok` at once; blinking runs alongside taps. A new `M` replaces a running message, `M` alone stops it. Afterwards the LED returns to its `L` mode. |
 | `S [ms]` | Diagnostics: watch the typewriter's column strobes for `ms` (default 300, max. 2000) and report `scan ms=… c0=… … c9=… multi=… overlap_us=… low_us=min-max gap_us=… u0=min-max … u9=min-max order=…`: strobes per column, how often (and for how long at most) several columns were low at once, strobe length, shortest gap between releasing one column and strobing the next, strobe length per column (`u<n>`, µs), and the order of the strobes. Blocks meanwhile. |
 | `W` | Diagnostics: electrical self test of the keyboard lines and the mainboard rows. Reports `low <pin>` (line low on its own) and `short <pin> <pin>` (two lines connected), with Arduino pin numbers. No key may be pressed. |
-| `?` | Status: `status fw=7 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0`, then `ok`. |
+| `?` | Status: `status fw=8 passthrough=1 scans=2 busy=0 led=A morse=0 caps=0`, then `ok`. |
 
 ## Mega → Pi
 
