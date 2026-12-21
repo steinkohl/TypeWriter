@@ -417,12 +417,14 @@ class Tester:
     def step_timing(self) -> None:
         self.say("\nTiming experiment (minimal firmware): the same line with different timings.")
         self.say(f"   Each line should read  {TIMING_TEXT}")
-        self.say("   If a line leaves the typewriter in a strange mode (CODE, caps, beeping),")
-        self.say("   switch it off and on before the next line.")
+        self.say("   A wrong key can switch the typewriter into another mode (CODE, caps,")
+        self.say("   shift lock), which spoils the following lines. So: switch the typewriter")
+        self.say("   OFF and ON again before EVERY line.")
         lines = []
         try:
             for n, (label, delay, hold, presses, pp) in enumerate(TIMING_VARIANTS, 1):
-                answer = input(f"\n   Line {n}: {label}\n   Enter = print, s = skip, q = stop: ")
+                answer = input(f"\n   Line {n}: {label}\n   Typewriter off and on, then "
+                               f"Enter = print, s = skip, q = stop: ")
                 if answer.strip().lower() == "q":
                     break
                 if answer.strip().lower() == "s":
@@ -650,14 +652,16 @@ EXTRA_STEPS = ["scanner", "printer", "timing"]  # only when named
 # presses, push_pull); hold 0 = until the column rises.
 TIMING_VARIANTS = [
     ("as now: press at strobe start, release at strobe end, 2x", 0, 0, 2, 0),
+    ("release 120 us after strobe start", 0, 120, 2, 0),
+    ("release 100 us after strobe start", 0, 100, 2, 0),
+    ("release 80 us after strobe start", 0, 80, 2, 0),
+    ("release 60 us after strobe start", 0, 60, 2, 0),
     ("pressed 1x", 0, 0, 1, 0),
-    ("pressed 4x", 0, 0, 4, 0),
-    ("press 30 us after strobe start", 30, 0, 2, 0),
-    ("release 80 us after strobe start (before its end)", 0, 80, 2, 0),
-    ("release 40 us after strobe start", 0, 40, 2, 0),
-    ("press 30 us late, release 60 us later", 30, 60, 2, 0),
+    ("pressed 3x", 0, 0, 3, 0),
     ("rows driven high when released (original project)", 0, 0, 2, 1),
 ]
+# Earlier run: pressing 30 us late or releasing after 40 us printed nothing,
+# so the typewriter reads the rows somewhere between ~10 and ~80 us.
 TIMING_TEXT = "1234567890"
 
 
