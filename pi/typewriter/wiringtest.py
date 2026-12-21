@@ -340,39 +340,38 @@ class Tester:
         self.say("\n2) Column strobes of the typewriter (mainboard, left connector)")
         self.say("   Typewriter ON, do not touch the keyboard.")
         input("   Press Enter to start...")
-        driven = self.link.scan_diag(500)
-        self.link.set_passthrough(False)
-        try:
-            no_pass = self.link.scan_diag(500)
-        finally:
-            self.link.set_passthrough(True)
-        released = self.link.scan_diag(500, released=True)
+        # Alternating, so a change over time cannot pass for a difference
+        # between the two modes. The rows are released in both (firmware 10+
+        # only pulls rows low for a key); "normal" keeps the Mega's column
+        # interrupts running, "released" switches them off.
+        runs = []
+        for n in range(2):
+            runs.append(("released", self.link.scan_diag(500, released=True)))
+            runs.append(("normal", self.link.scan_diag(500)))
         held = sorted(self._keys_still_down())
         if held:
             self.report("scan", [f"The Mega sees keyboard keys pressed although nobody touches "
                                  f"the keyboard: {', '.join(describe_key(k) for k in held)}"])
-        runs = [("normal operation, keyboard passed through", "scan", driven),
-                ("keyboard not passed through", "scan, no passthrough", no_pass),
-                ("rows released (Mega pins high impedance)", "scan, rows released", released)]
-        for title, step, scan in runs:
-            self.say(f"   -- {title} --")
-            problems, info = analyze_scan(scan)
-            self.report(step, problems, info)
-        d_pass = scan_differences(driven, released)
-        d_nopass = scan_differences(no_pass, released)
-        if d_pass and not d_nopass:
-            self.report("scan", [
-                "Only with the keyboard passed through does the typewriter scan differently ("
-                + "; ".join(d_pass) + "): the Mega passes on a key nobody presses. Run the "
-                "'scanner' step to find it."])
-        elif d_nopass:
-            self.report("scan", [
-                "Even without passthrough the typewriter scans differently than with the "
-                "rows released (" + "; ".join(d_nopass) + "): the Mega still drives a row. "
-                "Firmware 10+ releases idle rows (open drain); is it flashed?"])
-        else:
-            self.report("scan", [], ["Driven or released rows make no difference: the "
-                                     "typewriter scans this way by itself."])
+        problems, info = analyze_scan(runs[1][1])
+        self.say("   -- normal operation --")
+        self.report("scan", problems, info)
+        self.say("   -- strobes per column in each run (released = Mega interrupts off) --")
+        for n, (mode, scan) in enumerate(runs, 1):
+            counts = " ".join(f"L{c}={scan.get(f'c{c}', '0')}" for c in range(10) if c != 6)
+            longest = max(_strobe_max(scan, c) for c in range(9))
+            line = f"run {n} {mode:8} {counts}  longest strobe (L0-L8) {longest} µs"
+            self.say(f"   {line}")
+            self.info.append(f"[scan] {line}")
+        released = [scan_differences(scan, runs[0][1]) for mode, scan in runs if mode == "released"]
+        normal = [scan_differences(scan, runs[0][1]) for mode, scan in runs if mode == "normal"]
+        if all(normal) and not any(released):
+            self.report("scan", [], [
+                "Only the runs with the Mega's interrupts running look different. The pins "
+                "are the same in both modes, so the typewriter cannot tell them apart: the "
+                "difference is in the Mega's measurement, not in the typewriter."])
+        elif any(released) or any(normal):
+            self.report("scan", [], ["The runs differ without a pattern: the typewriter "
+                                     "changes how it scans by itself."])
 
     def step_keyboard(self) -> None:
         self.say("\n3) Keyboard -> Mega")
