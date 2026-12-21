@@ -30,7 +30,7 @@ from .link import Link, LinkError, resolve_device
 
 # --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
 MB_ROW_PINS = {0: 22, 1: 23, 2: 24, 3: 25, 6: 26, 7: 27, 8: 28, 9: 29}
-MB_COL_PINS = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 13, 8: 15, 9: 14}
+MB_COL_PINS = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 2, 8: 15, 9: 14}
 KB_ROW_PINS = {0: 40, 1: 41, 2: 42, 3: 43, 6: 46, 7: 47, 8: 48, 9: 49}
 KB_COL_PINS = {0: 30, 1: 31, 2: 32, 3: 33, 4: 39, 5: "GND", 6: 34, 7: 35, 8: 36, 9: 37}
 

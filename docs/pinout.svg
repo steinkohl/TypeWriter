@@ -127,16 +127,16 @@
 <circle cx="352" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="352" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D12</text>
 <text x="352" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L6</text>
-<circle cx="416" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
+<circle cx="416" cy="836" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
 <text x="416" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D13</text>
-<text x="416" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L7</text>
+<text x="416" y="896" font-size="13" text-anchor="middle" fill="#999">unused</text>
 <circle cx="480" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="480" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D14</text>
 <text x="480" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L9</text>
 <circle cx="544" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="544" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D15</text>
 <text x="544" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L8</text>
-<text x="60" y="922" font-size="13" fill="#555">D10–D13 = Mainboard L4–L7 (D12 / L6 optional), D15 / D14 = Mainboard L8 / L9. D0/D1 stay free (USB serial).</text>
+<text x="60" y="922" font-size="13" fill="#555">D10–D12 = Mainboard L4–L6 (L6 optional), D2 = Mainboard L7, D15 / D14 = L8 / L9. D13 (LED) unused, D0/D1 free.</text>
 <text x="950" y="118" font-size="16" font-weight="bold" text-anchor="middle" fill="#222">Connectors → Mega pin</text>
 <text x="760" y="144" font-size="14" font-weight="bold" fill="#222">Mainboard L (columns)</text>
 <rect x="760" y="158" width="30" height="26" rx="4" fill="#E8833A"/>
@@ -162,7 +162,7 @@
 <text x="800" y="380" font-size="14" fill="#222">D12 (opt.)</text>
 <rect x="760" y="396" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="414" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">7</text>
-<text x="800" y="414" font-size="14" fill="#222">D13</text>
+<text x="800" y="414" font-size="14" fill="#222">D2</text>
 <rect x="760" y="430" width="30" height="26" rx="4" fill="#E8833A"/>
 <text x="775" y="448" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">8</text>
 <text x="800" y="448" font-size="14" fill="#222">D15</text>

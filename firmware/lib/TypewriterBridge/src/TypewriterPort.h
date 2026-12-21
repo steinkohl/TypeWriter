@@ -14,8 +14,8 @@
  * slower answer would show a key in the wrong column.
  *
  * Pins: rows 0,1,2,3,6,7,8,9 -> D22..D29 (PA0..PA7)
- *       cols 0..7            -> D53, D52, D51, D50, D10, D11, D12, D13
- *                               (PB0..PB7)
+ *       cols 0..7            -> D53, D52, D51, D50, D10, D11, D12, D2
+ *                               (PB0..PB6, PE4)
  *       cols 8,9             -> D15, D14 (PJ0, PJ1)
  */
 #pragma once

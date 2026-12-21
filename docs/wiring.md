@@ -31,7 +31,8 @@ Mega is connected to the two keyboard connectors of the mainboard.
 | Connector | Pin | Mega pin | Port |
 |-----------|-----|----------|------|
 | left (columns) | 0, 1, 2, 3 | D53, D52, D51, D50 | PB0 … PB3 |
-| left (columns) | 4, 5, 6, 7 | D10, D11, D12, D13 | PB4 … PB7 |
+| left (columns) | 4, 5, 6 | D10, D11, D12 | PB4 … PB6 |
+| left (columns) | 7 | D2 | PE4 (INT4) |
 | left (columns) | 8 | D15 | PJ0 |
 | left (columns) | 9 | D14 | PJ1 |
 | right (rows) | 0, 1, 2, 3 | D22, D23, D24, D25 | PA0 … PA3 |
@@ -84,15 +85,15 @@ Consequences of this wiring:
   pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`
   (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D38, D44,
   D45) are set in `CapsLed.cpp`.
-- The mainboard columns need pin change interrupts, so only certain pins
-  work for them. Port B (D10–D13, D50–D53) and D14/D15 are used; the analog
+- The mainboard columns need pin change or external interrupts, so only
+  certain pins work for them. Port B (D10–D12, D50–D53), D14/D15 and D2
+  (INT4) are used; the analog
   pins A8–A15 (port K) would work too, but are harder to reach. D0/D1 must
   stay free (USB serial to the Pi). D14/D15 (Serial3) and D50–D53 (SPI, ICSP
   header) are not needed for anything else.
-- **D13 (column 7)** also drives the "L" LED of the Mega. On a genuine Mega
-  2560 R3 the LED hangs behind a buffer (op-amp) and does not load the pin.
-  On clones with an unbuffered LED, check that column 7 still works; if not,
-  remove the LED's series resistor.
+- **D13 is not used.** It drives the "L" LED of the Mega; on this clone the
+  LED loads the pin so much that the column strobes never showed up there.
+  Column 7 (Shift, #, b, comma, v, period, y) therefore goes to D2.
 - Towards the typewriter the rows are driven push-pull, like in the original
   build: low for a pressed key, actively high otherwise. Merely releasing a
   row (open drain) was too slow: the typewriter still saw the key when it

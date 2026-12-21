@@ -22,7 +22,7 @@
  *
  * Pins (docs/wiring.md, typewriter side):
  *   mainboard rows 0,1,2,3,6,7,8,9 -> D22..D29
- *   mainboard cols 0..9            -> D53, D52, D51, D50, D10, D11, D12, D13, D15, D14
+ *   mainboard cols 0..9            -> D53, D52, D51, D50, D10, D11, D12, D2, D15, D14
  */
 
 #include <Arduino.h>
@@ -33,7 +33,7 @@
 #define STROBE_TIMEOUT_MS 200	/* typewriter scans every ~20 ms */
 
 static const uint8_t ROW_PIN[10] = { 22, 23, 24, 25, 0, 0, 26, 27, 28, 29 };
-static const uint8_t COL_PIN[10] = { 53, 52, 51, 50, 10, 11, 12, 13, 15, 14 };
+static const uint8_t COL_PIN[10] = { 53, 52, 51, 50, 10, 11, 12, 2, 15, 14 };
 
 static char line[72];
 static uint8_t lineLen;

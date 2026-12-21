@@ -5,7 +5,8 @@
 
 /*
  * PORTA value for every possible level of the ten column inputs, indexed by
- * PINB | (PINJ & 3) << 8 (the raw, active low levels). The interrupt only has
+ * (PINB & 0x7F) | PE4 << 7 | (PINJ & 3) << 8 (the raw, active low levels;
+ * column 7 is on D2 = PE4 instead of D13 = PB7, whose on-board LED loads it). The interrupt only has
  * to look it up: about 25 cycles (1.5 us) from the strobe to the rows, while
  * the typewriter's shortest strobes are ~100 us and it reads the rows early.
  * Aligned to 1 KiB, so the address is just the index with a fixed high part.
@@ -16,8 +17,8 @@ void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
 }
 
 /*
- * Fast part of the pin change interrupts (columns 0..7 on PCINT0, 8/9 on
- * PCINT1): rows out first, then the bookkeeping in __vector_twPcintSlow (which ends
+ * Fast part of the column interrupts (columns 0..6 on PCINT0, 7 on INT4,
+ * 8/9 on PCINT1): rows out first, then the bookkeeping in __vector_twPcintSlow (which ends
  * with reti).
  */
 #define FAST_LOOKUP_ASM                                     \
@@ -30,6 +31,9 @@ void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
 		"andi r31, 3\n\t"                                   \
 		"ori r31, hi8(twFastTable)\n\t"                     \
 		"in r30, %[pinb]\n\t"                               \
+		"andi r30, 0x7F\n\t"                                \
+		"sbic %[pine], 4\n\t"                               \
+		"ori r30, 0x80\n\t"                                 \
 		"ld r30, Z\n\t"                                     \
 		"out %[porta], r30\n\t"                             \
 		"pop r31\n\t"                                       \
@@ -39,6 +43,7 @@ void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
 		"jmp __vector_twPcintSlow\n\t"                               \
 		:: [pinj] "n" (_SFR_MEM_ADDR(PINJ)),                \
 		   [pinb] "I" (_SFR_IO_ADDR(PINB)),                 \
+		   [pine] "I" (_SFR_IO_ADDR(PINE)),                 \
 		   [porta] "I" (_SFR_IO_ADDR(PORTA)))
 
 ISR(PCINT0_vect, ISR_NAKED)
@@ -47,6 +52,11 @@ ISR(PCINT0_vect, ISR_NAKED)
 }
 
 ISR(PCINT1_vect, ISR_NAKED)
+{
+	FAST_LOOKUP_ASM;
+}
+
+ISR(INT4_vect, ISR_NAKED)
 {
 	FAST_LOOKUP_ASM;
 }
@@ -82,15 +92,21 @@ uint8_t physical[NUM_COLS];
 uint8_t injected[NUM_COLS];
 bool passthroughOn = true;
 
+/* Raw levels of columns 0..7: PB0..PB6 and PE4 (D2) as bit 7 */
+inline uint8_t colsLow8()
+{
+	return (PINB & 0x7F) | ((PINE & _BV(PE4)) ? 0x80 : 0);
+}
+
 /* Strobed columns, bit c = column pin c (active low on the wires) */
 inline uint16_t strobedColumns()
 {
-	return (uint8_t) ~PINB | ((uint16_t) (~PINJ & 0x03) << 8);
+	return (uint8_t) ~colsLow8() | ((uint16_t) (~PINJ & 0x03) << 8);
 }
 
 inline uint16_t tableIndex()
 {
-	return PINB | ((uint16_t) (PINJ & 0x03) << 8);
+	return colsLow8() | ((uint16_t) (PINJ & 0x03) << 8);
 }
 
 void buildSelection()
@@ -167,15 +183,20 @@ void begin()
 	PORTA = 0xFF;
 	DDRA = 0xFF;
 	/* columns: inputs with pull-up */
-	DDRB = 0;
-	PORTB = 0xFF;
+	DDRB &= ~0x7F;
+	PORTB |= 0x7F;				/* PB7 (D13, on-board LED) unused */
+	DDRE &= ~_BV(PE4);
+	PORTE |= _BV(PE4);
 	DDRJ &= ~0x03;
 	PORTJ |= 0x03;
 
 	/* pin change interrupts on all column lines */
-	PCMSK0 = 0xFF;				/* PB0..PB7 */
+	PCMSK0 = 0x7F;				/* PB0..PB6 */
 	PCMSK1 = _BV(PCINT9) | _BV(PCINT10);	/* PJ0, PJ1 (not PE0 = RX0) */
 	PCICR = _BV(PCIE0) | _BV(PCIE1);
+	EICRB = (EICRB & ~(_BV(ISC41) | _BV(ISC40))) | _BV(ISC40);	/* INT4: any edge */
+	EIFR = _BV(INTF4);
+	EIMSK |= _BV(INT4);
 }
 
 void setPhysical(uint8_t col, uint8_t rowMask)
