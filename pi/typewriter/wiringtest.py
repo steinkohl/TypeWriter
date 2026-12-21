@@ -154,10 +154,22 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
             "Column " + ", ".join(f"L{c}" for c in held) + " stays low for more than 1 ms. "
             "A healthy KX-R191 strobes every column L9 … L0 for about 200 µs each. A column "
             "held low means the typewriter believes a key is pressed: something pulls a "
-            "mainboard row (right connector) low. Unplug the D38 wire (mainboard pin 5, "
-            "caps LED, with its 10 kΩ pull-down) first, then check the row wires for shorts."
+            "mainboard row (right connector) low, or the typewriter just scans that way "
+            "when idle. The scan with released rows tells which."
         )
     return problems, info
+
+
+def compare_scans(problems_driven: list[str], problems_released: list[str]) -> str:
+    """What the difference between driven and released rows says ("" = nothing)."""
+    if problems_driven and not problems_released:
+        return ("The typewriter scans normally while the Mega releases the rows, but not "
+                "while it drives them: the push-pull rows disturb the typewriter. Check that "
+                "no row wire (right connector) is on a column pin of the mainboard.")
+    if problems_driven and problems_released:
+        return ("The scan looks the same with the rows released, so the Mega's rows are not "
+                "the cause.")
+    return ""
 
 
 def _cycle(order: list[int]) -> list[int]:
@@ -309,9 +321,17 @@ class Tester:
         self.say("\n2) Column strobes of the typewriter (mainboard, left connector)")
         self.say("   Typewriter ON, do not touch the keyboard.")
         input("   Press Enter to start...")
-        scan = self.link.scan_diag(500)
-        problems, info = analyze_scan(scan)
+        driven = self.link.scan_diag(500)
+        released = self.link.scan_diag(500, released=True)
+        problems, info = analyze_scan(driven)
+        problems_z, info_z = analyze_scan(released)
+        self.say("   -- rows driven by the Mega (normal operation) --")
         self.report("scan", problems, info)
+        self.say("   -- rows released (Mega pins high impedance) --")
+        self.report("scan, rows released", problems_z, info_z)
+        verdict = compare_scans(problems, problems_z)
+        if verdict:
+            self.report("scan", [verdict])
 
     def step_keyboard(self) -> None:
         self.say("\n3) Keyboard -> Mega")
@@ -587,7 +607,7 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 8:
+        if int(status.get("fw", "0")) < 9:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
         if status.get("minimal") == "1" and set(steps) - {"printer"}:

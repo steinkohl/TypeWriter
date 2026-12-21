@@ -297,8 +297,17 @@ uint8_t watchHits()
 	return hits;
 }
 
-ScanDiag scanDiag(uint16_t ms)
+ScanDiag scanDiag(uint16_t ms, bool released)
 {
+	uint8_t savedPcicr = PCICR;
+	uint8_t savedEimsk = EIMSK;
+	if (released) {
+		/* column interrupts off (they write PORTA), rows floating */
+		PCICR = 0;
+		EIMSK &= ~_BV(INT4);
+		DDRA = 0;
+		PORTA = 0;
+	}
 	/*
 	 * Polls the column lines in a tight loop instead of measuring in the
 	 * interrupt, so the interrupt stays as short as possible. The poll
@@ -371,6 +380,14 @@ ScanDiag scanDiag(uint16_t ms)
 			multiSince = 0;
 		}
 		prev = now;
+	}
+	if (released) {
+		PORTA = twFastTable[tableIndex()];
+		DDRA = 0xFF;
+		PCIFR = _BV(PCIF0) | _BV(PCIF1);
+		EIFR = _BV(INTF4);
+		PCICR = savedPcicr;
+		EIMSK = savedEimsk;
 	}
 	return d;
 }

@@ -140,10 +140,18 @@ void cmdMorse(const char *p)
 	ok();						/* answered at once; blinking goes on */
 }
 
-/* S [ms]: watch the typewriter's column strobes for a while (diagnostics) */
+/*
+ * S [ms] [z]: watch the typewriter's column strobes for a while
+ * (diagnostics); z = with the mainboard rows released (high impedance)
+ */
 void cmdScan(const char *p)
 {
-	int ms = atoi(skipSpaces(p));
+	p = skipSpaces(p);
+	int ms = atoi(p);
+	while (*p >= '0' && *p <= '9') {
+		p++;
+	}
+	bool released = *skipSpaces(p) == 'z';
 	if (ms <= 0) {
 		ms = 300;
 	}
@@ -151,10 +159,11 @@ void cmdScan(const char *p)
 		Serial.println(F("err arg"));
 		return;
 	}
-	TypewriterPort::ScanDiag d = TypewriterPort::scanDiag(ms);
+	TypewriterPort::ScanDiag d = TypewriterPort::scanDiag(ms, released);
 
 	Serial.print(F("scan ms="));
 	Serial.print(ms);
+	Serial.print(released ? F(" rows=z") : F(" rows=driven"));
 	for (uint8_t c = 0; c < NUM_COLS; c++) {
 		Serial.print(F(" c"));
 		Serial.print(c);

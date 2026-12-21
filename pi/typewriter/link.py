@@ -201,9 +201,11 @@ class Link:
         self.command(line, timeout)
         return list(self._info)
 
-    def scan_diag(self, ms: int = 500) -> dict[str, str]:
-        """Watch the typewriter's column strobes (firmware 3+)."""
-        lines = self.command_lines(f"S {int(ms)}", timeout=3.0 + ms / 1000)
+    def scan_diag(self, ms: int = 500, released: bool = False) -> dict[str, str]:
+        """Watch the typewriter's column strobes; released = mainboard rows
+        high impedance meanwhile (firmware 9+)."""
+        cmd = f"S {int(ms)}" + (" z" if released else "")
+        lines = self.command_lines(cmd, timeout=3.0 + ms / 1000)
         if not lines:
             raise LinkError("no scan report (firmware too old?)")
         return dict(item.split("=", 1) for item in lines[-1].split()[1:] if "=" in item)

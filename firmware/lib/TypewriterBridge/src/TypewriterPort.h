@@ -57,6 +57,7 @@ struct ScanDiag {
 };
 
 /* Watch the column lines for ms milliseconds (blocks meanwhile) */
-ScanDiag scanDiag(uint16_t ms);
+/* released: rows high impedance during the measurement (nothing injected) */
+ScanDiag scanDiag(uint16_t ms, bool released = false);
 
 }

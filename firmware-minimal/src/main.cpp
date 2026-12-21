@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 
-#define FW_VERSION "8"
+#define FW_VERSION "9"
 #define ROWS_PUSH_PULL 0		/* 1: released rows driven HIGH (original project) */
 #define PRESSES 2				/* strobes per key press, like the original */
 #define STROBE_TIMEOUT_MS 200	/* typewriter scans every ~20 ms */
