@@ -54,6 +54,9 @@ struct ScanDiag {
 	uint16_t minGapUs;			/* shortest time from a release to the next strobe */
 	uint16_t colMinUs[NUM_COLS];	/* shortest / longest strobe per column */
 	uint16_t colMaxUs[NUM_COLS];
+	uint8_t rowsDriven;			/* DDRA bits seen set (rows pulled low) */
+	uint8_t portA;				/* PORTA at the end (must be 0) */
+	uint16_t interrupts;		/* column interrupts meanwhile */
 };
 
 /* Watch the column lines for ms milliseconds (blocks meanwhile) */

@@ -188,6 +188,12 @@ void cmdScan(const char *p)
 		Serial.print('-');
 		Serial.print(d.colMaxUs[c]);
 	}
+	Serial.print(F(" rows_driven="));
+	Serial.print(d.rowsDriven, HEX);
+	Serial.print(F(" porta="));
+	Serial.print(d.portA, HEX);
+	Serial.print(F(" isr="));
+	Serial.print(d.interrupts);
 	Serial.print(F(" order="));
 	for (uint8_t i = 0; i < d.orderLen; i++) {
 		Serial.print(d.order[i]);

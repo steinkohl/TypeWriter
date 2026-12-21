@@ -74,6 +74,7 @@ volatile uint16_t prevCols;			/* columns low at the last interrupt */
 volatile uint16_t watchMask;		/* column pin whose strobes are counted */
 volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
+volatile uint16_t isrCount;			/* column interrupts (diagnostics) */
 
 /* ---- main loop only ---- */
 /*
@@ -146,6 +147,7 @@ void buildSelection()
 /* Bookkeeping after the rows are out: count strobes of the watched column. */
 void __vector_twPcintSlow()
 {
+	isrCount++;
 	uint16_t now = strobedColumns();
 	uint16_t fell = now & ~prevCols;
 	if (fell && !(fell & (fell - 1))) {	/* exactly one column started */
@@ -327,10 +329,15 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 	unsigned long lastRelease = 0;
 	unsigned long multiSince = 0;
 	uint16_t prev = strobedColumns();
+	uint8_t sreg = SREG;
+	cli();
+	isrCount = 0;
+	SREG = sreg;
 	unsigned long start = millis();
 
 	while (millis() - start < ms) {
 		uint16_t now = strobedColumns();
+		d.rowsDriven |= DDRA;
 		if (now == prev) {
 			continue;
 		}
@@ -387,6 +394,11 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 		}
 		prev = now;
 	}
+	sreg = SREG;
+	cli();
+	d.interrupts = isrCount;
+	SREG = sreg;
+	d.portA = PORTA;
 	if (released) {
 		DDRA = twFastTable[tableIndex()];
 		PCIFR = _BV(PCIF0) | _BV(PCIF1);

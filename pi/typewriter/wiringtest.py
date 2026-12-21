@@ -359,19 +359,25 @@ class Tester:
         for n, (mode, scan) in enumerate(runs, 1):
             counts = " ".join(f"L{c}={scan.get(f'c{c}', '0')}" for c in range(10) if c != 6)
             longest = max(_strobe_max(scan, c) for c in range(9))
-            line = f"run {n} {mode:8} {counts}  longest strobe (L0-L8) {longest} µs"
+            line = (f"run {n} {mode:8} {counts}  longest strobe (L0-L8) {longest} µs  "
+                    f"rows_driven={scan.get('rows_driven', '?')} porta={scan.get('porta', '?')} "
+                    f"isr={scan.get('isr', '?')}")
             self.say(f"   {line}")
             self.info.append(f"[scan] {line}")
-        released = [scan_differences(scan, runs[0][1]) for mode, scan in runs if mode == "released"]
-        normal = [scan_differences(scan, runs[0][1]) for mode, scan in runs if mode == "normal"]
-        if all(normal) and not any(released):
+        def fewer(a, b):  # columns strobed clearly less often in a than in b
+            return [c for c in range(10)
+                    if int(a.get(f"c{c}", "0")) < 0.8 * int(b.get(f"c{c}", "0"))]
+        rel = [scan for mode, scan in runs if mode == "released"]
+        nor = [scan for mode, scan in runs if mode == "normal"]
+        if all(fewer(n, r) for n in nor for r in rel) and not fewer(rel[0], rel[1]) \
+                and not fewer(rel[1], rel[0]):
+            cols = ", ".join(f"L{c}" for c in fewer(nor[0], rel[0]))
             self.report("scan", [], [
-                "Only the runs with the Mega's interrupts running look different. The pins "
-                "are the same in both modes, so the typewriter cannot tell them apart: the "
-                "difference is in the Mega's measurement, not in the typewriter."])
-        elif any(released) or any(normal):
-            self.report("scan", [], ["The runs differ without a pattern: the typewriter "
-                                     "changes how it scans by itself."])
+                f"{cols} show up less often in every run with the Mega's interrupts on, and "
+                "regularly in every run with them off. rows_driven=0 means the Mega did not "
+                "pull any row low meanwhile."])
+        else:
+            self.report("scan", [], ["No consistent difference between the modes."])
 
     def step_keyboard(self) -> None:
         self.say("\n3) Keyboard -> Mega")
@@ -647,7 +653,7 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 10:
+        if int(status.get("fw", "0")) < 11:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
         if status.get("minimal") == "1" and set(steps) - {"printer"}:
