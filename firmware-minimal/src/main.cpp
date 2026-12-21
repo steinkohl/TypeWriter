@@ -75,6 +75,22 @@ static void releaseAll()
 	}
 }
 
+/*
+ * Pull-ups on the column inputs only while typing: the typewriter does not
+ * pull its columns up (it only pulls them low), so the Mega needs them to
+ * see the strobes, but they must not be there when the typewriter starts
+ * (it seems to read the column lines as settings then).
+ */
+static void columnPullups(bool on)
+{
+	for (uint8_t c = 0; c < 10; c++) {
+		pinMode(COL_PIN[c], on ? INPUT_PULLUP : INPUT);
+	}
+	if (on) {
+		delay(2);
+	}
+}
+
 static inline uint8_t readCol(uint8_t col)
 {
 	return (*colReg[col] & colMask[col]) ? HIGH : LOW;
@@ -181,7 +197,10 @@ static void cmdTap(const char *p)
 	if (*p) {
 		gap = strtoul(p, NULL, 10);
 	}
-	if (!tap(keys, n)) {
+	columnPullups(true);
+	bool ok = tap(keys, n);
+	columnPullups(false);
+	if (!ok) {
 		Serial.println(F("err noscan"));
 		return;
 	}
