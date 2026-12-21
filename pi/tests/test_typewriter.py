@@ -214,6 +214,14 @@ class KeyWalkTest(unittest.TestCase):
         self.assertIn("L1 strobed 18x instead of 40x", diffs[0])
         self.assertIn("L1 up to 188 instead of 144", diffs[1])
 
+    def test_bridges(self):
+        good = ["low 10"] + [f"short {wt.MB_COL_PINS[k]} {wt.MB_ROW_PINS[k]}"
+                             for k in (0, 1, 2, 3, 6, 7, 8, 9)]
+        self.assertEqual(wt.analyze_bridges(good)[0], [])
+        problems, _ = wt.analyze_bridges(["low 10", "short 53 23", "short 52 22"])
+        self.assertIn("L0 (D53): expected Mainboard R0 (D22), found Mainboard R1 (D23)",
+                      problems[0])
+
     def test_keyboard_pins(self):
         self.assertEqual(wt.pin(40), "Keyboard R0 (D40)")
         self.assertEqual(wt.pin("GND"), "Keyboard L5 (GND)")

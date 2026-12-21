@@ -43,6 +43,54 @@ for _r, _p in KB_ROW_PINS.items():
     PIN_NAMES[_p] = f"Keyboard R{_r}"
 for _c, _p in KB_COL_PINS.items():
     PIN_NAMES[_p] = f"Keyboard L{_c}"
+PIN_NAMES.setdefault(44, "Keyboard R4 (GND)")
+PIN_NAMES.setdefault(45, "Keyboard R5 (LED)")
+PIN_NAMES.setdefault(13, "unused")
+PIN_NAMES.setdefault(38, "unused")
+
+
+def analyze_bridges(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Mainboard harness with every column wire Lk joined to row wire Rk
+    (mainboard plugs off): R4 is GND, so L4 must read low; R5 is free, so L5
+    must be connected to nothing. Returns (problems, information)."""
+    low = {int(l.split()[1]) for l in lines if l.startswith("low ")}
+    groups: dict[int, set[int]] = {}
+    for l in lines:
+        if l.startswith("short "):
+            a, b = (int(x) for x in l.split()[1:3])
+            g = groups.get(a, {a}) | groups.get(b, {b})
+            for p in g:
+                groups[p] = g
+    def partners(p):
+        return sorted(groups.get(p, {p}) - {p})
+    problems, info = [], []
+    for k in range(10):
+        col = MB_COL_PINS[k]
+        if k == 4:
+            ok = col in low and not partners(col)
+            want = "GND (mainboard R4)"
+        elif k == 5:
+            ok = col not in low and not partners(col)
+            want = "nothing (R5 stays free)"
+        else:
+            ok = partners(col) == [MB_ROW_PINS[k]] and col not in low
+            want = pin(MB_ROW_PINS[k])
+        found = [pin(p) for p in partners(col)] + (["GND"] if col in low else [])
+        text = (f"{pin(col)}: expected {want}, found "
+                f"{', '.join(found) if found else 'nothing'}")
+        (info if ok else problems).append(("✓ " if ok else "") + text)
+    expected = {MB_COL_PINS[k] for k in range(10)} | set(MB_ROW_PINS.values())
+    for p in sorted(low - {MB_COL_PINS[4]}):
+        if p not in expected:
+            problems.append(f"{pin(p)} is low on its own (GND?)")
+    seen = set()
+    for p, g in groups.items():
+        key = frozenset(g)
+        if key in seen or g <= expected:
+            continue
+        seen.add(key)
+        problems.append("connected: " + ", ".join(pin(x) for x in sorted(g)))
+    return problems, info
 
 
 def dpin(p) -> str:
@@ -444,6 +492,13 @@ class Tester:
             self.link.command("D 0 0 2 0")
         self.report("timing", [], lines)
 
+    def step_bridge(self) -> None:
+        self.say("\nHarness test: mainboard plugs OFF, each column wire Lk joined to row wire Rk")
+        self.say("   (L4 meets the GND wire R4, L5 meets the free position R5).")
+        input("   Press Enter to start...")
+        problems, info = analyze_bridges(self.link.command_lines("W", timeout=5.0))
+        self.report("bridge", problems, info)
+
     def step_type(self) -> None:
         self.say("\nType test: the Mega types what you enter, one line at a time.")
         self.say("   Switch the typewriter off and on before each line. Empty line = stop.")
@@ -665,7 +720,7 @@ class Tester:
         self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["scanner", "printer", "timing", "type"]  # only when named
+EXTRA_STEPS = ["scanner", "printer", "timing", "type", "bridge"]  # only when named
 
 # Timing experiment (minimal firmware, command D): which press timing
 # makes the typewriter read the keys right? (label, delay_us, hold_us,
@@ -722,7 +777,7 @@ def main(argv=None) -> None:
         if int(status.get("fw", "0")) < 12:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
-        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type"}:
+        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type", "bridge"}:
             sys.exit("The minimal firmware is on the Mega. It can only type (steps 'printer' "
                      "and 'timing'). "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")

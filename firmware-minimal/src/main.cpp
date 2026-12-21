@@ -21,6 +21,10 @@
  *                       the column fell, release after hold_us (0 = when the
  *                       column rises), presses strobes per key, push_pull 1 =
  *                       released rows driven HIGH. Default: D 0 0 2 0
+ *   W                   connection test: every used pin (both connectors and
+ *                       the keyboard side) is pulled low in turn while the
+ *                       others are read with pull-up; reports "low <pin>"
+ *                       (low by itself: GND) and "short <pin> <pin>"
  *   ?                   status
  *   P, X, H, L, M       accepted and ignored
  *
@@ -232,6 +236,56 @@ static void cmdTiming(const char *p)
 	Serial.println(F("ok"));
 }
 
+/* all pins of the harness, plus D13/D38 to catch wires on unused pins */
+static const uint8_t TEST_PINS[] = {
+	53, 52, 51, 50, 10, 11, 12, 2, 15, 14,	/* mainboard columns */
+	22, 23, 24, 25, 26, 27, 28, 29,		/* mainboard rows */
+	30, 31, 32, 33, 39, 34, 35, 36, 37,	/* keyboard columns */
+	40, 41, 42, 43, 46, 47, 48, 49,		/* keyboard rows */
+	44, 45, 13, 38,
+};
+#define NUM_TEST_PINS (sizeof(TEST_PINS) / sizeof(TEST_PINS[0]))
+
+static void cmdConnections()
+{
+	for (uint8_t i = 0; i < NUM_TEST_PINS; i++) {
+		pinMode(TEST_PINS[i], INPUT_PULLUP);
+	}
+	delay(5);
+	bool low[NUM_TEST_PINS];
+	for (uint8_t i = 0; i < NUM_TEST_PINS; i++) {
+		low[i] = digitalRead(TEST_PINS[i]) == LOW;
+		if (low[i]) {
+			Serial.print(F("low "));
+			Serial.println(TEST_PINS[i]);
+		}
+	}
+	for (uint8_t i = 0; i < NUM_TEST_PINS; i++) {
+		if (low[i]) {
+			continue;
+		}
+		digitalWrite(TEST_PINS[i], LOW);
+		pinMode(TEST_PINS[i], OUTPUT);
+		delayMicroseconds(50);
+		for (uint8_t j = i + 1; j < NUM_TEST_PINS; j++) {
+			if (!low[j] && digitalRead(TEST_PINS[j]) == LOW) {
+				Serial.print(F("short "));
+				Serial.print(TEST_PINS[i]);
+				Serial.print(' ');
+				Serial.println(TEST_PINS[j]);
+			}
+		}
+		pinMode(TEST_PINS[i], INPUT_PULLUP);
+		delayMicroseconds(50);
+	}
+	/* back to normal: columns without pull-up, rows released */
+	for (uint8_t i = 0; i < NUM_TEST_PINS; i++) {
+		pinMode(TEST_PINS[i], INPUT);
+	}
+	releaseAll();
+	Serial.println(F("ok"));
+}
+
 static void handleLine(const char *p)
 {
 	while (*p == ' ') {
@@ -245,6 +299,9 @@ static void handleLine(const char *p)
 		break;
 	case 'D':
 		cmdTiming(p + 1);
+		break;
+	case 'W':
+		cmdConnections();
 		break;
 	case '?':
 		Serial.println(F("status fw=" FW_VERSION " minimal=1 passthrough=0 scans=2 "
