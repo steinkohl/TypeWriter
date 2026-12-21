@@ -94,10 +94,10 @@ Consequences of this wiring:
 - **D13 is not used.** It drives the "L" LED of the Mega; on this clone the
   LED loads the pin so much that the column strobes never showed up there.
   Column 7 (Shift, #, b, comma, v, period, y) therefore goes to D2.
-- Towards the typewriter the rows are driven push-pull, like in the original
-  build: low for a pressed key, actively high otherwise. Merely releasing a
-  row (open drain) was too slow: the typewriter still saw the key when it
-  moved on to the next column, i.e. two keys at once.
+- Towards the typewriter the rows are open drain: low for a pressed key,
+  released (input, no pull-up) otherwise. With the rows actively driven high
+  (push-pull, like the original build) this typewriter scanned differently:
+  longer strobes, columns L1/L2 skipped (`typewriter-test scan` compares both).
 - 5 V logic on the mainboard is assumed (the previous build ran that way). If
   in doubt, measure a column pin first.
 - The Mega is powered via USB from the Pi. The Pi 5 itself has **no** direct

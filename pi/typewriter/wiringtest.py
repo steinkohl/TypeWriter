@@ -351,8 +351,8 @@ class Tester:
         if held:
             self.report("scan", [f"The Mega sees keyboard keys pressed although nobody touches "
                                  f"the keyboard: {', '.join(describe_key(k) for k in held)}"])
-        runs = [("rows driven, keyboard passed through (normal operation)", "scan", driven),
-                ("rows driven, keyboard not passed through", "scan, no passthrough", no_pass),
+        runs = [("normal operation, keyboard passed through", "scan", driven),
+                ("keyboard not passed through", "scan, no passthrough", no_pass),
                 ("rows released (Mega pins high impedance)", "scan, rows released", released)]
         for title, step, scan in runs:
             self.say(f"   -- {title} --")
@@ -367,9 +367,9 @@ class Tester:
                 "'scanner' step to find it."])
         elif d_nopass:
             self.report("scan", [
-                "With the Mega driving the rows high, the typewriter scans differently ("
-                + "; ".join(d_nopass) + "). It reacts to the driven rows, so the rows "
-                "should only be pulled low and otherwise released (open drain)."])
+                "Even without passthrough the typewriter scans differently than with the "
+                "rows released (" + "; ".join(d_nopass) + "): the Mega still drives a row. "
+                "Firmware 10+ releases idle rows (open drain); is it flashed?"])
         else:
             self.report("scan", [], ["Driven or released rows make no difference: the "
                                      "typewriter scans this way by itself."])
@@ -648,7 +648,7 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 9:
+        if int(status.get("fw", "0")) < 10:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
         if status.get("minimal") == "1" and set(steps) - {"printer"}:

@@ -4,7 +4,8 @@
 #include <avr/io.h>
 
 /*
- * PORTA value for every possible level of the ten column inputs, indexed by
+ * DDRA value (bit = 1: row pulled low) for every possible level of the ten
+ * column inputs, indexed by
  * (PINB & 0x7F) | PE4 << 7 | (PINJ & 3) << 8 (the raw, active low levels;
  * column 7 is on D2 = PE4 instead of D13 = PB7, whose on-board LED loads it). The interrupt only has
  * to look it up: about 25 cycles (1.5 us) from the strobe to the rows, while
@@ -35,7 +36,7 @@ void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
 		"sbic %[pine], 4\n\t"                               \
 		"ori r30, 0x80\n\t"                                 \
 		"ld r30, Z\n\t"                                     \
-		"out %[porta], r30\n\t"                             \
+		"out %[ddra], r30\n\t"                              \
 		"pop r31\n\t"                                       \
 		"pop r30\n\t"                                       \
 		"out __SREG__, r30\n\t"                             \
@@ -44,7 +45,7 @@ void __vector_twPcintSlow() __attribute__((signal, used, externally_visible));
 		:: [pinj] "n" (_SFR_MEM_ADDR(PINJ)),                \
 		   [pinb] "I" (_SFR_IO_ADDR(PINB)),                 \
 		   [pine] "I" (_SFR_IO_ADDR(PINE)),                 \
-		   [porta] "I" (_SFR_IO_ADDR(PORTA)))
+		   [ddra] "I" (_SFR_IO_ADDR(DDRA)))
 
 ISR(PCINT0_vect, ISR_NAKED)
 {
@@ -177,11 +178,17 @@ namespace TypewriterPort {
 void begin()
 {
 	buildSelection();
-	memset(twFastTable, 0xFF, sizeof(twFastTable));
+	memset(twFastTable, 0, sizeof(twFastTable));
 
 	/* rows: outputs, released = high */
-	PORTA = 0xFF;
-	DDRA = 0xFF;
+	/*
+	 * rows: open drain. A pressed row is an output driving low, a released
+	 * row an input without pull-up. Driving released rows high (push-pull)
+	 * disturbs the typewriter's scanning (measured: longer strobes, columns
+	 * skipped).
+	 */
+	DDRA = 0;
+	PORTA = 0;
 	/* columns: inputs with pull-up */
 	DDRB &= ~0x7F;
 	PORTB |= 0x7F;				/* PB7 (D13, on-board LED) unused */
@@ -254,14 +261,14 @@ void commit()
 				}
 			}
 		}
-		/* push-pull: pressed rows low, all others actively high */
-		twFastTable[i] = ~rows;
+		/* open drain: pressed rows are outputs (low), the others inputs */
+		twFastTable[i] = rows;
 	}
 
 	/* the column being read right now gets the new rows at once */
 	uint8_t sreg = SREG;
 	cli();
-	PORTA = twFastTable[tableIndex()];
+	DDRA = twFastTable[tableIndex()];
 	SREG = sreg;
 }
 
@@ -302,11 +309,10 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 	uint8_t savedPcicr = PCICR;
 	uint8_t savedEimsk = EIMSK;
 	if (released) {
-		/* column interrupts off (they write PORTA), rows floating */
+		/* column interrupts off (they write DDRA), rows floating */
 		PCICR = 0;
 		EIMSK &= ~_BV(INT4);
 		DDRA = 0;
-		PORTA = 0;
 	}
 	/*
 	 * Polls the column lines in a tight loop instead of measuring in the
@@ -382,8 +388,7 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 		prev = now;
 	}
 	if (released) {
-		PORTA = twFastTable[tableIndex()];
-		DDRA = 0xFF;
+		DDRA = twFastTable[tableIndex()];
 		PCIFR = _BV(PCIF0) | _BV(PCIF1);
 		EIFR = _BV(INTF4);
 		PCICR = savedPcicr;
