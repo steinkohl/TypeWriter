@@ -1,0 +1,197 @@
+/*
+ * Minimal TypewriterBridge firmware: the Mega only plays keyboard towards
+ * the typewriter mainboard, exactly like the original project did:
+ *
+ *   - rows are outputs, HIGH when released,
+ *   - to press a key, wait until its column goes LOW, pull the row LOW,
+ *     wait until the column goes HIGH again, release the row,
+ *   - every key is pressed like that twice,
+ *   - modifiers (Shift, Code) get their own strobe before the key; only a
+ *     modifier in the same column as the key is pressed together with it.
+ *
+ * No keyboard, no interrupts, no LED. The serial commands are a subset of
+ * docs/protocol.md, so typewriterd and typewriter-test printer work with it:
+ *
+ *   T <keys> [gap_ms]   keys = row/col digit pairs, modifiers first
+ *   ?                   status
+ *   P, X, H, L, M       accepted and ignored
+ *
+ * Pins (docs/wiring.md, typewriter side):
+ *   mainboard rows 0,1,2,3,6,7,8,9 -> D22..D29
+ *   mainboard cols 0..9            -> D53, D52, D51, D50, D10, D11, D12, D13, D15, D14
+ */
+
+#include <Arduino.h>
+
+#define FW_VERSION "7"
+#define PRESSES 2				/* strobes per key press, like the original */
+#define STROBE_TIMEOUT_MS 200	/* typewriter scans every ~20 ms */
+
+static const uint8_t ROW_PIN[10] = { 22, 23, 24, 25, 0, 0, 26, 27, 28, 29 };
+static const uint8_t COL_PIN[10] = { 53, 52, 51, 50, 10, 11, 12, 13, 15, 14 };
+
+static char line[72];
+static uint8_t lineLen;
+
+static bool validKey(uint8_t row, uint8_t col)
+{
+	return row < 10 && col < 10 && row != 4 && row != 5;
+}
+
+/* Wait until the column pin has the given level; false on timeout. */
+static bool waitColumn(uint8_t col, uint8_t level)
+{
+	unsigned long start = millis();
+	while (digitalRead(COL_PIN[col]) != level) {
+		if (millis() - start > STROBE_TIMEOUT_MS) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * Hold the given rows low for exactly one strobe of the column.
+ * Waits for the column to be HIGH first, so the press starts with a fresh
+ * strobe instead of in the middle of one.
+ */
+static bool strobe(uint8_t col, const uint8_t *rows, uint8_t n)
+{
+	if (!waitColumn(col, HIGH) || !waitColumn(col, LOW)) {
+		return false;
+	}
+	for (uint8_t i = 0; i < n; i++) {
+		digitalWrite(ROW_PIN[rows[i]], LOW);
+	}
+	bool ok = waitColumn(col, HIGH);
+	for (uint8_t i = 0; i < n; i++) {
+		digitalWrite(ROW_PIN[rows[i]], HIGH);
+	}
+	return ok;
+}
+
+/* keys[0..n-2]: modifiers, keys[n-1]: the key itself */
+static bool tap(const uint8_t (*keys)[2], uint8_t n)
+{
+	uint8_t mainRow = keys[n - 1][0];
+	uint8_t mainCol = keys[n - 1][1];
+
+	for (uint8_t p = 0; p < PRESSES; p++) {
+		uint8_t rows[4];
+		uint8_t nRows = 0;
+		rows[nRows++] = mainRow;
+		for (uint8_t i = 0; i + 1 < n; i++) {
+			if (keys[i][1] == mainCol) {
+				rows[nRows++] = keys[i][0];	/* same column: together */
+			} else if (!strobe(keys[i][1], &keys[i][0], 1)) {
+				return false;
+			}
+		}
+		if (!strobe(mainCol, rows, nRows)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void cmdTap(const char *p)
+{
+	while (*p == ' ') {
+		p++;
+	}
+	uint8_t keys[4][2];
+	uint8_t n = 0;
+	while (p[0] >= '0' && p[0] <= '9' && p[1] >= '0' && p[1] <= '9') {
+		if (n == 4) {
+			Serial.println(F("err keys"));
+			return;
+		}
+		keys[n][0] = p[0] - '0';
+		keys[n][1] = p[1] - '0';
+		if (!validKey(keys[n][0], keys[n][1])) {
+			Serial.println(F("err row"));
+			return;
+		}
+		n++;
+		p += 2;
+	}
+	if (n == 0 || (*p != ' ' && *p != '\0')) {
+		Serial.println(F("err keys"));
+		return;
+	}
+	unsigned long gap = 75;
+	while (*p == ' ') {
+		p++;
+	}
+	if (*p) {
+		gap = strtoul(p, NULL, 10);
+	}
+	if (!tap(keys, n)) {
+		Serial.println(F("err noscan"));
+		return;
+	}
+	delay(gap);
+	Serial.println(F("ok"));
+}
+
+static void handleLine(const char *p)
+{
+	while (*p == ' ') {
+		p++;
+	}
+	switch (*p) {
+	case '\0':
+		break;
+	case 'T':
+		cmdTap(p + 1);
+		break;
+	case '?':
+		Serial.println(F("status fw=" FW_VERSION " minimal=1 passthrough=0 scans=2 "
+						 "busy=0 led=A morse=0 caps=0"));
+		Serial.println(F("ok"));
+		break;
+	case 'P':
+	case 'X':
+	case 'H':
+	case 'L':
+	case 'M':
+		Serial.println(F("ok"));	/* not supported here, harmless */
+		break;
+	default:
+		Serial.println(F("err cmd"));
+		break;
+	}
+}
+
+void setup()
+{
+	for (uint8_t c = 0; c < 10; c++) {
+		pinMode(COL_PIN[c], INPUT_PULLUP);
+	}
+	for (uint8_t r = 0; r < 10; r++) {
+		if (r == 4 || r == 5) {
+			continue;
+		}
+		digitalWrite(ROW_PIN[r], HIGH);
+		pinMode(ROW_PIN[r], OUTPUT);
+	}
+	Serial.begin(115200);
+	Serial.println(F("hello typewriter-bridge " FW_VERSION " minimal"));
+}
+
+void loop()
+{
+	while (Serial.available()) {
+		char c = Serial.read();
+		if (c == '\r') {
+			continue;
+		}
+		if (c == '\n') {
+			line[lineLen] = '\0';
+			handleLine(line);
+			lineLen = 0;
+		} else if (lineLen < sizeof(line) - 1) {
+			line[lineLen++] = c;
+		}
+	}
+}
