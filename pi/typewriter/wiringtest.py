@@ -718,7 +718,7 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 11:
+        if int(status.get("fw", "0")) < 12:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
         if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type"}:

@@ -191,13 +191,17 @@ void begin()
 	 */
 	DDRA = 0;
 	PORTA = 0;
-	/* columns: inputs with pull-up */
+	/*
+	 * columns: plain inputs, no pull-up. The real keyboard does not pull
+	 * the column lines up either; the typewriter may read them as option
+	 * straps when it starts, and a pull-up from the Mega would change them.
+	 */
 	DDRB &= ~0x7F;
-	PORTB |= 0x7F;				/* PB7 (D13, on-board LED) unused */
+	PORTB &= ~0x7F;				/* PB7 (D13, on-board LED) unused */
 	DDRE &= ~_BV(PE4);
-	PORTE |= _BV(PE4);
+	PORTE &= ~_BV(PE4);
 	DDRJ &= ~0x03;
-	PORTJ |= 0x03;
+	PORTJ &= ~0x03;
 
 	/* pin change interrupts on all column lines */
 	PCMSK0 = 0x7F;				/* PB0..PB6 */

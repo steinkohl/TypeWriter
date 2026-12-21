@@ -45,7 +45,7 @@ class FakeMega:
         self.typed: list[str] = []
         self.commands: list[str] = []
         self.gaps: list[int] = []
-        self._say("hello typewriter-bridge 11")
+        self._say("hello typewriter-bridge 12")
 
     # -- serial port interface --------------------------------------------
     def readline(self) -> bytes:
@@ -118,7 +118,7 @@ class FakeMega:
             self._say("ok")
         elif cmd == "?":
             self._say(
-                f"status fw=11 passthrough={int(self.passthrough)} "
+                f"status fw=12 passthrough={int(self.passthrough)} "
                 f"scans={self.hold_scans} busy=0 led={self.led} morse=0 caps=0"
             )
             self._say("ok")

@@ -31,7 +31,7 @@
 
 #include <Arduino.h>
 
-#define FW_VERSION "11"
+#define FW_VERSION "12"
 #define STROBE_TIMEOUT_MS 200	/* typewriter scans every ~20 ms */
 
 static const uint8_t ROW_PIN[10] = { 22, 23, 24, 25, 0, 0, 26, 27, 28, 29 };
@@ -248,7 +248,7 @@ static void handleLine(const char *p)
 void setup()
 {
 	for (uint8_t c = 0; c < 10; c++) {
-		pinMode(COL_PIN[c], INPUT_PULLUP);
+		pinMode(COL_PIN[c], INPUT);	/* no pull-up, like the real keyboard */
 		colReg[c] = portInputRegister(digitalPinToPort(COL_PIN[c]));
 		colMask[c] = digitalPinToBitMask(COL_PIN[c]);
 	}
