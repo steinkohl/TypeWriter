@@ -499,6 +499,24 @@ class Tester:
         problems, info = analyze_bridges(self.link.command_lines("W", timeout=5.0))
         self.report("bridge", problems, info)
 
+    def step_static(self) -> None:
+        self.say("\nStatic connections of the keyboard: keyboard plugged into the Mega,")
+        self.say("   mainboard plugs OFF the mainboard, no key pressed.")
+        self.say("   A plain keyboard matrix shows nothing here; anything listed is a fixed")
+        self.say("   link (wire, diode, LED) the typewriter may read as a setting.")
+        input("   Press Enter to start...")
+        lines = self.link.command_lines("W", timeout=5.0)
+        found = []
+        for l in lines:
+            parts = l.split()
+            if parts[0] == "low":
+                found.append(f"{pin(int(parts[1]))} is low (GND)")
+            elif parts[0] == "short":
+                found.append(f"{pin(int(parts[1]))} <-> {pin(int(parts[2]))}")
+        if not found:
+            found = ["nothing connected"]
+        self.report("static", [], found)
+
     def step_type(self) -> None:
         self.say("\nType test: the Mega types what you enter, one line at a time.")
         self.say("   Switch the typewriter off and on before each line. Empty line = stop.")
@@ -720,7 +738,7 @@ class Tester:
         self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["scanner", "printer", "timing", "type", "bridge"]  # only when named
+EXTRA_STEPS = ["scanner", "printer", "timing", "type", "bridge", "static"]  # only when named
 
 # Timing experiment (minimal firmware, command D): which press timing
 # makes the typewriter read the keys right? (label, delay_us, hold_us,
@@ -777,7 +795,7 @@ def main(argv=None) -> None:
         if int(status.get("fw", "0")) < 12:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
-        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type", "bridge"}:
+        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type", "bridge", "static"}:
             sys.exit("The minimal firmware is on the Mega. It can only type (steps 'printer' "
                      "and 'timing'). "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")
