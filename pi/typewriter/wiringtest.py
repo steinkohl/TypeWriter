@@ -443,6 +443,25 @@ class Tester:
             self.link.command("D 0 0 2 0")
         self.report("timing", [], lines)
 
+    def step_type(self) -> None:
+        self.say("\nType test: the Mega types what you enter, one line at a time.")
+        self.say("   Switch the typewriter off and on before each line. Empty line = stop.")
+        lines = []
+        while True:
+            text = input("\n   Text to type: ")
+            if not text:
+                break
+            self.link.tap([keymap.RETURN], 400)
+            for t in keymap.taps_for_text(text):
+                try:
+                    self.link.tap(list(t.keys), 250)
+                except LinkError as exc:
+                    self.say(f"     {exc}")
+            self.link.tap([keymap.RETURN], 400)
+            printed = input("   What is on the paper? ('|' for a strike between letters): ")
+            lines.append(f"typed {text!r}, printed {printed.strip()!r}")
+        self.report("type", [], lines)
+
     def step_print(self) -> None:
         self.say("\n4) Mega -> typewriter")
         self.say("   Paper in, typewriter ON. The Mega will type:  " + " ".join(PRINT_KEYS))
@@ -645,7 +664,7 @@ class Tester:
         self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["scanner", "printer", "timing"]  # only when named
+EXTRA_STEPS = ["scanner", "printer", "timing", "type"]  # only when named
 
 # Timing experiment (minimal firmware, command D): which press timing
 # makes the typewriter read the keys right? (label, delay_us, hold_us,
@@ -702,7 +721,7 @@ def main(argv=None) -> None:
         if int(status.get("fw", "0")) < 11:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
-        if status.get("minimal") == "1" and set(steps) - {"printer", "timing"}:
+        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type"}:
             sys.exit("The minimal firmware is on the Mega. It can only type (steps 'printer' "
                      "and 'timing'). "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")
