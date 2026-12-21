@@ -14,6 +14,10 @@
  *       cols 0..7            -> D53, D52, D51, D50, D10, D11, D12, D13
  *                               (PB0..PB7)
  *       cols 8,9             -> D15, D14 (PJ0, PJ1)
+ *
+ * Two mainboard column wires that ended up on each other's pins can be
+ * swapped in software (setColumnSwap, kept in the EEPROM). Everything else
+ * (taps, scan diagnostics) then works with the real column numbers.
  */
 #pragma once
 
@@ -30,6 +34,10 @@ void clearInjected();
 void setPassthrough(bool on);
 bool passthrough();
 void commit();
+
+/* Mainboard column wires a and b are swapped (no swap if a == b); EEPROM */
+void setColumnSwap(uint8_t a, uint8_t b);
+bool columnSwap(uint8_t & a, uint8_t & b);
 
 /* Count complete strobes of one column (to time injected key presses). */
 void watchColumn(uint8_t col);

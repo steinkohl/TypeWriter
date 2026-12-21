@@ -41,6 +41,7 @@ class FakeMega:
         self.hold_scans = 2
         self.led = "A"
         self.keyboard_rotated = False
+        self.column_swap = "-"
         self.morsed: list[str] = []
         self.wiring_findings: list[str] = []
         self.typed: list[str] = []
@@ -118,13 +119,22 @@ class FakeMega:
             else:
                 self.keyboard_rotated = arg == "1"
                 self._say("ok")
+        elif cmd == "Y":
+            if arg == "-":
+                self.column_swap = "-"
+                self._say("ok")
+            elif len(arg) == 2 and arg.isdigit() and arg[0] != arg[1]:
+                self.column_swap = arg
+                self._say("ok")
+            else:
+                self._say("err arg")
         elif cmd == "X":
             self._say("ok")
         elif cmd == "?":
             self._say(
                 f"status fw=5 passthrough={int(self.passthrough)} "
                 f"scans={self.hold_scans} busy=0 led={self.led} morse=0 caps=0 "
-                f"kb={int(self.keyboard_rotated)}"
+                f"kb={int(self.keyboard_rotated)} mbswap={self.column_swap}"
             )
             self._say("ok")
         else:

@@ -126,6 +126,23 @@ void cmdKeyboard(const char *p)
 	ok();
 }
 
+/* Y <a><b>: mainboard column wires a and b are swapped; "Y -": none */
+void cmdColumnSwap(const char *p)
+{
+	p = skipSpaces(p);
+	if (*p == '-' && !*skipSpaces(p + 1)) {
+		TypewriterPort::setColumnSwap(0, 0);
+		ok();
+		return;
+	}
+	if (!isDigitChar(p[0]) || !isDigitChar(p[1]) || p[0] == p[1] || *skipSpaces(p + 2)) {
+		Serial.println(F("err arg"));
+		return;
+	}
+	TypewriterPort::setColumnSwap(p[0] - '0', p[1] - '0');
+	ok();
+}
+
 /* M [unit_ms] <text>: blink text as Morse code; "M" alone stops */
 void cmdMorse(const char *p)
 {
@@ -221,7 +238,15 @@ void cmdStatus()
 	Serial.print(F(" caps="));
 	Serial.print(CapsLed::capsLock()? 1 : 0);
 	Serial.print(F(" kb="));
-	Serial.println(KeyboardScanner::rotated()? 1 : 0);
+	Serial.print(KeyboardScanner::rotated()? 1 : 0);
+	Serial.print(F(" mbswap="));
+	uint8_t a, b;
+	if (TypewriterPort::columnSwap(a, b)) {
+		Serial.print(a);
+		Serial.println(b);
+	} else {
+		Serial.println('-');
+	}
 	ok();
 }
 
@@ -249,6 +274,9 @@ void handleLine(const char *p)
 		break;
 	case 'K':
 		cmdKeyboard(p + 1);
+		break;
+	case 'Y':
+		cmdColumnSwap(p + 1);
 		break;
 	case 'M':
 		cmdMorse(p + 1);

@@ -39,6 +39,10 @@ Mega is connected to the two keyboard connectors of the mainboard.
 | right | 4 (GND) | GND | – |
 | right | 5 (caps lock LED) | D38, plus 10 kΩ from D38 to GND | PD7 |
 
+Two column wires on each other's pins can stay that way: `Y 79` tells the
+firmware that L7 and L9 are swapped (kept in the EEPROM). `typewriter-test
+scan` detects such a swap from the strobe order and offers to set it.
+
 ## Keyboard side
 
 | Connector | Pin | Mega pin | Port |

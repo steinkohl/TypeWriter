@@ -208,6 +208,26 @@ class KeyWalkTest(unittest.TestCase):
         ref = keywalk.grid_reference(grid, wt.MB_ROW_PINS, wt.MB_COL_PINS)
         self.assertIn("    q  w  e  r  t  z  u  i  o  p  ü  +", ref)
 
+    def test_mainboard_swap(self):
+        scan = {"ms": "500", "order": "789543210" * 4,
+                **{f"c{c}": "40" for c in range(10) if c != 6}, "c6": "0"}
+        self.assertEqual(wt.detected_swap(scan), (7, 9))
+        self.assertIn("Y 79", " ".join(wt.analyze_scan(scan)[0]))
+        self.assertIsNone(wt.detected_swap({**scan, "order": "987543210" * 4}))
+        try:
+            wt.use_mainboard_swap(wt.parse_swap("79"))
+            self.assertEqual((wt.MB_COL_PINS[7], wt.MB_COL_PINS[9]), (14, 13))
+        finally:
+            wt.use_mainboard_swap(None)
+        self.assertEqual(wt.MB_COL_PINS[7], 13)
+        fake = FakeMega()
+        link = Link(fake)
+        link.set_column_swap((7, 9))
+        self.assertEqual(link.query_status()["mbswap"], "79")
+        link.set_column_swap(None)
+        self.assertEqual(link.query_status()["mbswap"], "-")
+        link.close()
+
     def test_rotated_keyboard_tables(self):
         try:
             wt.use_keyboard_wiring(True)

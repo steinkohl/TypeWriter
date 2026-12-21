@@ -30,7 +30,9 @@ from .link import Link, LinkError, resolve_device
 
 # --- wiring (keep in sync with docs/wiring.md and the firmware) -------------
 MB_ROW_PINS = {0: 22, 1: 23, 2: 24, 3: 25, 6: 26, 7: 27, 8: 28, 9: 29}
-MB_COL_PINS = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 13, 8: 15, 9: 14}
+MB_COL_PINS_NORMAL = {0: 53, 1: 52, 2: 51, 3: 50, 4: 10, 5: 11, 6: 12, 7: 13, 8: 15, 9: 14}
+MB_COL_PINS: dict = dict(MB_COL_PINS_NORMAL)
+MAINBOARD_SWAP: tuple[int, int] | None = None
 KB_ROW_PINS_NORMAL = {0: 37, 1: 36, 2: 35, 3: 34, 6: 33, 7: 32, 8: 31, 9: 30}
 KB_COL_PINS_NORMAL = {c: 49 - c for c in range(10)}
 # keyboard plug turned by 180° and the firmware told so (K 1)
@@ -63,6 +65,35 @@ def use_keyboard_wiring(rotated: bool) -> None:
 
 
 use_keyboard_wiring(False)
+
+
+def use_mainboard_swap(pair: tuple[int, int] | None) -> None:
+    """Mainboard column wires swapped in the firmware (status mbswap=, command Y)."""
+    global MAINBOARD_SWAP
+    MAINBOARD_SWAP = pair
+    MB_COL_PINS.clear()
+    MB_COL_PINS.update(MB_COL_PINS_NORMAL)
+    if pair:
+        a, b = pair
+        MB_COL_PINS[a], MB_COL_PINS[b] = MB_COL_PINS_NORMAL[b], MB_COL_PINS_NORMAL[a]
+    use_keyboard_wiring(KEYBOARD_ROTATED)  # rebuild PIN_NAMES
+
+
+def parse_swap(value: str | None) -> tuple[int, int] | None:
+    if value and len(value) == 2 and value.isdigit() and value[0] != value[1]:
+        return int(value[0]), int(value[1])
+    return None
+
+
+def detected_swap(scan: dict[str, str]) -> tuple[int, int] | None:
+    """Two mainboard column wires on each other's pins, as seen in the strobe order."""
+    cycle = _cycle([int(ch) for ch in scan.get("order", "")])
+    wrong = {p: m for p, m in _column_wiring(cycle).items() if p != m} if cycle else {}
+    if len(wrong) == 2:
+        (a, b), (c, d) = sorted(wrong.items())
+        if a == d and b == c:
+            return a, b
+    return None
 
 
 def dpin(p) -> str:
@@ -168,9 +199,14 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
                 f"D{MB_COL_PINS[phys]})"
                 for phys, mega in sorted(wrong.items(), reverse=True)
             )
+            hint = ""
+            if detected_swap(scan):
+                a, b = detected_swap(scan)
+                hint = (f" Swap the two wires, or let the firmware swap them "
+                        f"(Y {a}{b}, the test offers it).")
             problems.append(
                 "The typewriter strobes its columns from L9 down to L0, the Mega sees them "
-                f"in another order. Most likely: {moves}."
+                f"in another order. Most likely: {moves}.{hint}"
             )
     return problems, info
 
@@ -356,7 +392,26 @@ class Tester:
         self.say("\n2) Column strobes of the typewriter (mainboard, left connector)")
         self.say("   Typewriter ON, do not touch the keyboard.")
         input("   Press Enter to start...")
-        problems, info = analyze_scan(self.link.scan_diag(500))
+        scan = self.link.scan_diag(500)
+        problems, info = analyze_scan(scan)
+        pair = detected_swap(scan)
+        if pair:
+            a, b = pair
+            if MAINBOARD_SWAP is None:
+                new, question = pair, (f"   Let the firmware swap mainboard L{a} and L{b} "
+                                       f"(no rewiring)?")
+            elif set(MAINBOARD_SWAP) == set(pair):
+                new, question = None, (f"   The firmware already swaps L{a}/L{b}, so the wires "
+                                       f"are right now. Switch the software swap off?")
+            else:
+                new, question = None, ""
+            if question and self.ask(question) == "y":
+                self.link.set_column_swap(new)
+                use_mainboard_swap(new)
+                problems = [p for p in problems if "another order" not in p] + [
+                    "Firmware column swap changed (kept in the Mega's EEPROM): run this "
+                    "step again"
+                ]
         self.report("scan", problems, info)
 
     def step_keyboard(self) -> None:
@@ -658,8 +713,12 @@ def main(argv=None) -> None:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test, flash the current "
                      f"one: cd firmware && pio run -t upload")
         use_keyboard_wiring(status.get("kb") == "1")
+        use_mainboard_swap(parse_swap(status.get("mbswap")))
         if KEYBOARD_ROTATED:
             print("Keyboard wiring: rotated plug (firmware K 1)")
+        if MAINBOARD_SWAP:
+            print(f"Mainboard columns L{MAINBOARD_SWAP[0]}/L{MAINBOARD_SWAP[1]} swapped "
+                  f"in the firmware (Y {MAINBOARD_SWAP[0]}{MAINBOARD_SWAP[1]})")
         tester = Tester(link, events)
         for step in steps:
             try:

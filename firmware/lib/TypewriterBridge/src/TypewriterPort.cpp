@@ -1,5 +1,6 @@
 #include "TypewriterPort.h"
 
+#include <avr/eeprom.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
 
@@ -21,6 +22,17 @@ volatile uint8_t watchArmed;
 volatile uint8_t hits;				/* complete strobes of the watched column */
 
 /* ---- main loop only ---- */
+#define EEPROM_SWAP_A ((uint8_t *) 1)
+#define EEPROM_SWAP_B ((uint8_t *) 2)
+#define NO_SWAP 0xFF
+uint8_t swapA = NO_SWAP, swapB = NO_SWAP;	/* mainboard column wires swapped */
+
+/* Mega column pin for logical column col, and vice versa (a swap is its own inverse) */
+inline uint8_t pinFor(uint8_t col)
+{
+	return col == swapA ? swapB : col == swapB ? swapA : col;
+}
+
 uint8_t physical[NUM_COLS];
 uint8_t injected[NUM_COLS];
 bool passthroughOn = true;
@@ -103,6 +115,13 @@ namespace TypewriterPort {
 
 void begin()
 {
+	uint8_t a = eeprom_read_byte(EEPROM_SWAP_A);
+	uint8_t b = eeprom_read_byte(EEPROM_SWAP_B);
+	if (a < NUM_COLS && b < NUM_COLS && a != b) {
+		swapA = a;
+		swapB = b;
+	}
+
 	/* rows: outputs, released = high */
 	PORTA = 0xFF;
 	DDRA = 0xFF;
@@ -149,9 +168,10 @@ bool passthrough()
 
 void commit()
 {
-	uint8_t m[NUM_COLS];
-	for (uint8_t c = 0; c < NUM_COLS; c++) {
-		m[c] = injected[c] | (passthroughOn ? physical[c] : 0);
+	uint8_t m[NUM_COLS];				/* indexed by Mega column pin */
+	for (uint8_t p = 0; p < NUM_COLS; p++) {
+		uint8_t c = pinFor(p);			/* logical column on that pin */
+		m[p] = injected[c] | (passthroughOn ? physical[c] : 0);
 	}
 	uint8_t lo[16], hi[16];
 	for (uint8_t i = 0; i < 16; i++) {
@@ -176,11 +196,30 @@ void commit()
 	SREG = sreg;
 }
 
+void setColumnSwap(uint8_t a, uint8_t b)
+{
+	if (a >= NUM_COLS || b >= NUM_COLS || a == b) {
+		a = b = NO_SWAP;
+	}
+	swapA = a;
+	swapB = b;
+	eeprom_update_byte(EEPROM_SWAP_A, a);
+	eeprom_update_byte(EEPROM_SWAP_B, b);
+	commit();
+}
+
+bool columnSwap(uint8_t & a, uint8_t & b)
+{
+	a = swapA;
+	b = swapB;
+	return swapA != NO_SWAP;
+}
+
 void watchColumn(uint8_t col)
 {
 	uint8_t sreg = SREG;
 	cli();
-	watchMask = (uint16_t) 1 << col;
+	watchMask = (uint16_t) 1 << pinFor(col);
 	watchArmed = 0;
 	hits = 0;
 	SREG = sreg;
@@ -241,11 +280,12 @@ ScanDiag scanDiag(uint16_t ms)
 			uint16_t bit = (uint16_t) 1 << c;
 			if (fell & bit) {
 				lowSince[c] = t;
-				if (d.count[c] < 65535) {
-					d.count[c]++;
+				uint8_t logical = pinFor(c);
+				if (d.count[logical] < 65535) {
+					d.count[logical]++;
 				}
 				if (d.orderLen < sizeof(d.order)) {
-					d.order[d.orderLen++] = c;
+					d.order[d.orderLen++] = logical;
 				}
 				if (lastRelease && t - lastRelease < d.minGapUs) {
 					d.minGapUs = t - lastRelease;
