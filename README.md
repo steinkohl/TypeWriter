@@ -200,6 +200,22 @@ dead key. These control characters are also allowed in the text:
 | 0x11 | automatic line feed |
 | 0x12 / 0x13 | set left / right margin |
 
+### Test page (DIN A4 / A3)
+
+```bash
+typewriter-testpage                  # A4, 10 cpi
+typewriter-testpage a3 --pitch 12    # A3 portrait, 12 cpi
+typewriter-testpage a4 --stdout      # only show it here
+```
+
+Rulers across the full line width, every printable character, pangrams,
+bold/underline and numbered lines down to the last line that fits the sheet
+(6 lines per inch). `--pitch` must match the pitch set on the typewriter,
+`--margins L,R,T,B` (mm, default 20,15,20,20) the paper. Lines longer than
+typewriterd's `--width` (default 70) are wrapped by the daemon: for 12/15 cpi
+or A3 start it with a larger `--width` (in `/etc/default/typewriterd`). A3 is
+laid out portrait (297 mm wide); check that the carriage takes it.
+
 ## Morse code on the caps lock LED
 
 The caps lock LED is routed through the Mega (see

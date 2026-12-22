@@ -211,6 +211,21 @@ class KeyWalkTest(unittest.TestCase):
         problems, _ = wt.analyze_scan({**scan, "u3": "150-5000"})
         self.assertIn("L3 stays low", problems[0])
 
+    def test_testpage(self):
+        from typewriter import testpage
+        self.assertEqual(testpage.page_size("a4", 10, (20, 15, 20, 20)), (68, 60))
+        self.assertEqual(testpage.page_size("a3", 12, (20, 15, 20, 20)), (123, 89))
+        for paper, pitch in (("a4", 10), ("a4", 15), ("a3", 10), ("a3", 15)):
+            page = testpage.build(paper, pitch, date="2026-12-22")
+            cols, rows = testpage.page_size(paper, pitch, (20, 15, 20, 20))
+            lines = page.rstrip("\x0c").split("\n")[:-1]
+            self.assertEqual(len(lines), rows)
+            plain = [l.replace(testpage.BOLD, "").replace(testpage.UNDERLINE, "") for l in lines]
+            self.assertLessEqual(max(map(len, plain)), cols)
+            self.assertTrue(lines[-1].startswith(f"LAST LINE {rows}"))
+            self.assertEqual({c for c in page if c != "\n" and keymap.taps_for_char(c) is None},
+                             set())
+
     def test_bridges(self):
         good = ["low 10"] + [f"short {wt.MB_COL_PINS[k]} {wt.MB_ROW_PINS[k]}"
                              for k in (0, 1, 2, 3, 6, 7, 8, 9)]
