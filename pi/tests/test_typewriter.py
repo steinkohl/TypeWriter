@@ -402,7 +402,7 @@ class ChatTest(unittest.TestCase):
     def test_conversation_in_daemon(self):
         fake = FakeMega()
         llm = FakeLLM()
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True, chat_rants=0,
                                morse_on_connect=""), fake, llm=llm)
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
@@ -440,7 +440,7 @@ class SlowLLM(FakeLLM):
 class WiggleTest(unittest.TestCase):
     def test_carriage_moves_while_thinking(self):
         fake = FakeMega()
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True, chat_rants=0,
                                chat_start_on=True,
                                morse_on_connect=""), fake, llm=SlowLLM())
         worker = threading.Thread(target=tw.run, daemon=True)
@@ -463,7 +463,7 @@ class ModelLoadingTest(unittest.TestCase):
     def test_preloaded_model_starts_at_once(self):
         fake = FakeMega()
         llm = FakeLLM("Hi.")
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, chat_rants=0, morse_on_connect="",
                                chat_wiggle=0), fake, llm=llm)
         tw.ensure_model()  # at start, in the background
         self.assertEqual(fake.text, "")  # nothing typed
@@ -481,7 +481,7 @@ class ModelLoadingTest(unittest.TestCase):
     def test_line_is_typed_while_model_loads(self):
         fake = FakeMega()
         llm = FakeLLM("Hi.")
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, chat_rants=0, morse_on_connect="",
                                chat_wiggle=0), fake, llm=llm)
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
