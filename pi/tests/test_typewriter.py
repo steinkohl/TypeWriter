@@ -509,7 +509,7 @@ class KnowledgeTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         (self.dir / "a.md").write_text(
-            "# Bodenstation\nKeywords: ground station\n\nEmpfängt Wettersatelliten.\n\n"
+            "# Bodenstation\nKeywords: ground station\n\nDie Bodenstation empfängt Wettersatelliten.\n\n"
             "## Antenne\nEine Kreuzdipol-Antenne auf dem Dach.\n", "utf-8")
         (self.dir / "b.md").write_text(
             "# Rakete Erna\nStichworte: rocket\n\nFliegt mit Zucker und Salpeter.\n", "utf-8")
@@ -529,6 +529,14 @@ class KnowledgeTest(unittest.TestCase):
         self.assertIn("Kreuzdipol", self.first("Welche Antenne ist das?"))
         self.assertIn("Erna", self.first("Und wer hat das gemacht?", "Was ist die Rakete?"))
         self.assertIsNone(self.first("Hallo, wie geht es dir?"))
+
+    def test_exact_title_and_section_keywords(self):
+        (self.dir / "c.md").write_text("# Bodenstation-Funk\n\nEin Funkmodul zur Bodenstation.\n",
+                                       "utf-8")
+        (self.dir / "a.md").open("a", encoding="utf-8").write(
+            "\n## Kontakt\nStichworte: chat\nIm Matrix-Raum.\n")
+        self.assertIn("Wettersat", self.first("Was ist die Bodenstation?"))
+        self.assertIn("Matrix", self.first("Habt ihr einen Chat?"))
 
     def test_edits_and_missing_folder(self):
         from typewriter.knowledge import Knowledge

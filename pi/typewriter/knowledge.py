@@ -8,7 +8,8 @@ folder can be much larger than the model's context window.
 The search compares words by their letter triples, which copes with German
 compounds ("Bodenstation" / "Bodenstationen"), and with typos. It does not
 know synonyms or translations: add a line ``Keywords: rocket, launcher, ...``
-to a file for words that people may use but the text does not contain.
+to a file for words that people may use but the text does not contain (below
+a ``## heading`` it counts for that section only).
 
 Files are read again for every question, so edits work without a restart.
 Files starting with ``_`` are ignored. Try a search without the typewriter:
@@ -45,7 +46,7 @@ welches wem wen wenn wer werden wie wieso wieviel wird wo wohl wozu zu zum zur
 a about all an and any are as at be been but by can could did do does explain for from
 get has have he here how i if in into is it its just know like many me much my no not
 of on one or our out she so some tell than that the their them then there these they
-project projects projekt projekte projekten viel viele vielen
+geht gehts hallo hello hey project projects projekt projekte projekten viel viele vielen
 this to up us was we were what when where which who why will with would you your
 """.split())
 
@@ -74,8 +75,11 @@ def _similarity(asked: str, word: str) -> float:
     if min(len(asked), len(word)) < 4:
         return 0.0
     a, b = _triples(asked), _triples(word)
-    share = len(a & b) / min(len(a), len(b))
-    return 0.8 * share if share >= 0.6 else 0.0
+    common = len(a & b)
+    share = common / min(len(a), len(b))
+    if share < 0.6 or (common < 3 and asked not in word and word not in asked):
+        return 0.0
+    return 0.8 * share
 
 
 @dataclass
@@ -84,12 +88,13 @@ class Passage:
     text: str
     words: set[str] = field(default_factory=set)  # of the passage itself
     subject: set[str] = field(default_factory=set)  # of the title and keywords
+    first: bool = False  # the introduction of its file
 
 
 def split_file(text: str, name: str) -> list[Passage]:
     """One file -> passages of whole paragraphs, each at most about MAX_PASSAGE."""
     title, section = name, ""
-    keywords: list[str] = []
+    keywords: dict[str, str] = {}  # section -> its keywords; "" = whole file
     blocks: list[tuple[str, str]] = []  # (section, paragraph)
     para: list[str] = []
     titled = False
@@ -109,12 +114,12 @@ def split_file(text: str, name: str) -> list[Passage]:
         elif heading:
             section = heading.group(2)
         elif keyword:
-            keywords.append(keyword.group(2))
+            keywords[section] = keywords.get(section, "") + " " + keyword.group(2)
         elif line:
             para.append(line)
     end_paragraph()
 
-    subject = _words(title + " " + " ".join(keywords))
+    subject = _words(title + " " + keywords.pop("", ""))
     passages: list[Passage] = []
     last = None
     for section, paragraph in blocks:
@@ -123,10 +128,12 @@ def split_file(text: str, name: str) -> list[Passage]:
                     and len(passages[-1].text) + len(piece) < MAX_PASSAGE):
                 passages[-1].text += " " + piece
             else:
-                passages.append(Passage(title, (section + ": " if section else "") + piece))
+                passages.append(Passage(title, (section + ": " if section else "") + piece,
+                                        _words(keywords.get(section, ""))))
             last = section
-    for p in passages:
-        p.words, p.subject = _words(p.text), subject
+    for i, p in enumerate(passages):
+        p.words |= _words(p.text)
+        p.subject, p.first = subject, i == 0
     return passages
 
 
@@ -168,13 +175,18 @@ class Knowledge:
         asked.update({w: 1.0 for w in _words(question)})
         scores = [0.0] * len(passages)
         for word, weight in asked.items():
-            hits = [max(max((_similarity(word, w) for w in p.words), default=0.0),
-                        1.5 * max((_similarity(word, w) for w in p.subject), default=0.0))
+            hits = [max((_similarity(word, w) for w in p.words), default=0.0)
+                    + 1.5 * max((_similarity(word, w) for w in p.subject), default=0.0)
                     for p in passages]
             found = sum(1 for h in hits if h)
             if found:  # rare words say more than common ones
                 rarity = math.log(1 + len(passages) / found)
                 scores = [s + weight * rarity * h for s, h in zip(scores, hits)]
+        now = _words(question)
+        for i, p in enumerate(passages):
+            if scores[i]:
+                title = _words(p.title)  # "SatNOGS" rather than "SatNOGS-COMMS"
+                scores[i] *= 1 + 0.5 * len(title & now) / max(1, len(title)) + 0.1 * p.first
         best = max(scores, default=0.0)
         ranked = sorted(range(len(passages)), key=lambda i: -scores[i])
         return [passages[i] for i in ranked[:count] if scores[i] > 0.4 * best > 0]
