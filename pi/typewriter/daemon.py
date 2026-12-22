@@ -67,6 +67,7 @@ class Config:
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 2048
     chat_wiggle: int = 4  # carriage steps back and forth while thinking, 0 = still
+    chat_countdown: int = 300  # s after the model loaded: type 5..4..3..2..1..go, 0 = off
 
 
 @dataclass
@@ -231,8 +232,20 @@ class Typewriter:
             log.info("typed: %s", line)
             self._jobs.put(ChatTurn("line", line))
 
+    def countdown(self) -> None:
+        """Queue the launch countdown "5..4..3..2..1..go" (ready signal)."""
+        self._jobs.put(ChatTurn("countdown"))
+
     def _chat_turn(self, turn: ChatTurn) -> None:
         conv = self._conversation
+        if turn.kind == "countdown":
+            def ticks():
+                for n in "54321":
+                    yield n + ".."
+                    self._stop.wait(1)
+                yield "go"
+            self._type_stream(ticks(), before="\n", after="\n\n", wiggle=False)
+            return
         if turn.kind == "start":
             conv.reset()
             prompt, before = chat.GREETING, "\n"
@@ -252,7 +265,8 @@ class Typewriter:
         if turn.kind == "stop":
             conv.reset()
 
-    def _type_stream(self, pieces, before: str = "", after: str = "") -> None:
+    def _type_stream(self, pieces, before: str = "", after: str = "",
+                     wiggle: bool = True) -> None:
         """Type text as it arrives (keyboard locked meanwhile, Code cancels)."""
         link = self._ensure_link()
         if link is None:
@@ -276,7 +290,7 @@ class Typewriter:
             texts.put(done)
 
         threading.Thread(target=produce, name="llm-stream", daemon=True).start()
-        wiggle = _Wiggle(link, cfg.chat_wiggle, cfg.key_gap_ms)
+        wiggle = _Wiggle(link, cfg.chat_wiggle if wiggle else 0, cfg.key_gap_ms)
         idle_since = time.monotonic()
         try:
             while True:
@@ -463,6 +477,9 @@ def parse_args(argv=None) -> Config:
     g.add_argument("--chat-wiggle", type=int, default=d.chat_wiggle, metavar="STEPS",
                    help="move the carriage this many steps back and forth while the "
                         "model is thinking, 0 = keep still (%(default)s)")
+    g.add_argument("--chat-countdown", type=int, default=d.chat_countdown, metavar="SECONDS",
+                   help="after the model has loaded at start, wait this long and type "
+                        "5..4..3..2..1..go as the ready signal, 0 = off (%(default)s)")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -484,7 +501,7 @@ def parse_args(argv=None) -> Config:
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
         chat_history=a.chat_history, chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
-        chat_wiggle=a.chat_wiggle,
+        chat_wiggle=a.chat_wiggle, chat_countdown=a.chat_countdown,
     )
 
 
@@ -503,6 +520,10 @@ def main(argv=None) -> None:
                 try:
                     typewriter._conversation.llm.warm_up()
                     log.info("language model %s loaded", config.chat_model)
+                    if config.chat_countdown > 0:
+                        log.info("countdown in %d s", config.chat_countdown)
+                        if not typewriter._stop.wait(config.chat_countdown):
+                            typewriter.countdown()
                     return
                 except Exception as exc:
                     if attempt == 0:

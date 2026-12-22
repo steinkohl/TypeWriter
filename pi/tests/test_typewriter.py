@@ -451,6 +451,23 @@ class WiggleTest(unittest.TestCase):
             worker.join(5)
 
 
+class CountdownTest(unittest.TestCase):
+    def test_countdown(self):
+        fake = FakeMega()
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect=""),
+                        fake, llm=FakeLLM())
+        tw._stop.wait = lambda t=None: False  # no real seconds between the numbers
+        worker = threading.Thread(target=tw.run, daemon=True)
+        worker.start()
+        try:
+            tw.countdown()
+            tw.wait_idle()
+            self.assertEqual(fake.text, "\n5..4..3..2..1..go\n\n")
+        finally:
+            tw._stop.set()
+            worker.join(5)
+
+
 def chat_module():
     from typewriter import chat
     return chat
