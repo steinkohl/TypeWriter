@@ -585,6 +585,18 @@ class ArtTest(unittest.TestCase):
         self.assertEqual(set("".join(lines)), set("40C3 "))
         self.assertLessEqual(max(map(len, self.art.banner("Model Citizens " * 3).split("\n"))), 70)
 
+    def test_center_and_indent(self):
+        self.assertEqual(self.art.center(["  ab", "", " abcd"], 10), ["    ab", "", "   abcd"])
+        self.assertEqual(self.art.center(["abcdef"], 4), ["abcdef"])
+
+        def shown(*args):
+            with mock.patch("sys.stdout.write") as write:
+                self.art.main(["--text", "I", *args])
+            return write.call_args[0][0].split("\n")[1]
+        middle = shown("--center", "40")
+        self.assertEqual(shown("--center", "40", "--indent", "5"), "     " + middle)
+        self.assertEqual("  " + shown("--center", "40", "--indent", "-2"), middle)
+
     def test_requests(self):
         for text, name in {
             "Male mir bitte eine Rakete": "rocket", "mal eine katze": "kitty",

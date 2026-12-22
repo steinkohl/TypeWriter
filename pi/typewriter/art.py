@@ -194,6 +194,14 @@ def banner(text: str, width: int = 70, fill: str = "") -> str:
     return "\n".join(out)
 
 
+def center(lines: list[str], columns: int) -> list[str]:
+    """Move the picture as a whole to the middle of a line."""
+    left = min((len(line) - len(line.lstrip()) for line in lines if line), default=0)
+    lines = [line[left:] for line in lines]
+    space = " " * max(0, (columns - max(map(len, lines), default=0)) // 2)
+    return [(space + line).rstrip() for line in lines]
+
+
 def _wrap(words: list[str], width: int) -> list[str]:
     """Lines of whole words; one letter takes at least 6 columns."""
     most = max(1, (width + 1) // 6)
@@ -217,6 +225,9 @@ def main(argv=None) -> None:
     p.add_argument("--list", action="store_true", help="list the motifs")
     p.add_argument("--width", type=int, default=0, help="characters per line")
     p.add_argument("--indent", type=int, default=0, help="spaces before every line")
+    p.add_argument("--center", type=int, nargs="?", const=70, default=0, metavar="COLUMNS",
+                   help="centre it on a line of this many characters (%(const)s if not given); "
+                        "--indent then shifts it, also to the left with a negative number")
     p.add_argument("--pitch", type=int, default=10, choices=(10, 12, 15),
                    help="characters per inch set on the typewriter (%(default)s)")
     p.add_argument("--fill", default="", help="text that fills the black areas")
@@ -246,7 +257,15 @@ def main(argv=None) -> None:
         p.error(f"no such motif or file: {a.picture} (see --list)")
     else:
         p.error("name a motif, an image file or --text")
-    text = "\n".join((" " * a.indent + line).rstrip() for line in text.split("\n")) + "\n"
+    lines = text.split("\n")
+    if a.center:
+        lines = center(lines, a.center)
+    if a.indent >= 0:
+        lines = [(" " * a.indent + line).rstrip() for line in lines]
+    else:  # to the left, but never cut anything off
+        room = min((len(line) - len(line.lstrip()) for line in lines if line), default=0)
+        lines = [line[min(-a.indent, room):] for line in lines]
+    text = "\n".join(lines) + "\n"
     if a.to_typewriter:
         cli.send(text.encode("utf-8"), a.host, a.port)
         print(f"sent {len(text.splitlines())} lines, {len(text)} characters")
