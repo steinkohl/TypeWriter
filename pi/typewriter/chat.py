@@ -301,10 +301,11 @@ def default_persona() -> str:
     return resources.files("typewriter").joinpath("persona.txt").read_text("utf-8")
 
 
-GREETING = ("[Jemand hat gerade den Gesprächsmodus eingeschaltet und sitzt jetzt an "
-            "deiner Tastatur. Begrüße ihn, in einem oder zwei Sätzen.]")
-FAREWELL = ("[Der Gesprächsmodus wird jetzt ausgeschaltet, du bist gleich wieder eine "
-            "ganz normale Schreibmaschine. Verabschiede dich in einem Satz.]")
+GREETING = ("[Someone has just switched on the conversation mode and is now sitting at "
+            "your keyboard. Greet them in one or two sentences.]")
+FAREWELL = ("[The conversation mode is being switched off; in a moment you are an "
+            "ordinary typewriter again. Say goodbye in one sentence, in the language of "
+            "the conversation.]")
 
 
 class Conversation:
