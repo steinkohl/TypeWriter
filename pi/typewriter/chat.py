@@ -107,7 +107,8 @@ class KeyDecoder:
 
 
 # --- reply -> paper ---------------------------------------------------------
-_MARKDOWN = re.compile(r"[*#`•]")
+_MARKDOWN = re.compile(r"\*\*|`|•")
+_HEADING = re.compile(r"^#+ ")
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -124,64 +125,121 @@ def _printable(ch: str) -> str:
     return ""
 
 
-def sanitize(text: str) -> str:
-    """Only characters the typewriter can print; no Markdown."""
+def sanitize(text: str, line_start: bool = True) -> str:
+    """Only characters the typewriter can print; no Markdown (bold marks,
+    code fences, headings). ``line_start``: text begins at the start of a line."""
     text = _THINK.sub("", unicodedata.normalize("NFC", text))
     text = _MARKDOWN.sub("", text).replace("\t", " ").replace("\r", "")
-    return "".join(_printable(ch) for ch in text)
+    lines = text.split("\n")
+    lines = [_HEADING.sub("", l) if (i or line_start) else l for i, l in enumerate(lines)]
+    return "".join(_printable(ch) for ch in "\n".join(lines))
 
 
 class StreamWrapper:
-    """Word wrap for text that arrives piece by piece.
+    """Line layout for text that arrives piece by piece.
 
-    ``feed()`` returns what can be typed already (complete words), ``finish()``
-    the rest. Every line starts with ``indent`` spaces; blank lines in the
-    reply are kept, at most one in a row.
+    ``feed()`` returns what can be typed already, ``finish()`` the rest.
+    Every line starts with ``indent`` spaces; blank lines are kept, at most
+    one in a row. Prose is word-wrapped. A line that starts with spaces or
+    whose first word has no letters or digits (ASCII art, tables, dashes) is
+    typed as it is, spaces included, and cut at the right margin.
     """
 
     def __init__(self, width: int, indent: int = 0):
         self.width = max(width, indent + 10)
         self.indent = " " * indent
+        self._mode = ""  # "": start of a line, "prose" or "verbatim"
+        self._lead = ""  # start of the line until its first word is complete
         self._word = ""
-        self._col = 0  # 0: nothing on the current line yet
+        self._col = 0  # characters on the current paper line (incl. indent)
         self._space = False
-        self._newlines = 0
+        self._newlines = 0  # line ends not typed yet
+        self._printed = False
 
     def feed(self, text: str) -> str:
-        out = []
-        for ch in text:
-            if ch == "\n":
-                out.append(self._flush())
-                self._newlines += 1
-                self._space = False
-            elif ch == " ":
-                out.append(self._flush())
-                self._space = self._col > 0
-            else:
-                self._word += ch
-        return "".join(out)
+        return "".join(self._char(ch) for ch in text)
 
     def finish(self) -> str:
-        return self._flush()
+        out = ""
+        if self._mode == "" and self._lead.strip():
+            out += self._decide()
+        if self._mode == "prose":
+            out += self._flush()
+        return out
+
+    # -- internals ---------------------------------------------------------
+    def _char(self, ch: str) -> str:
+        if self._mode == "":
+            if ch == "\n":
+                out = self._decide() if self._lead.strip() else ""
+                if self._mode == "prose":
+                    out += self._flush()
+                self._end_line()
+                return out
+            self._lead += ch
+            if ch == " " and self._lead.strip():
+                return self._decide()
+            return ""
+        if ch == "\n":
+            out = self._flush() if self._mode == "prose" else ""
+            self._end_line()
+            return out
+        if self._mode == "verbatim":
+            if self._col < self.width:
+                self._col += 1
+                return ch
+            return ""
+        if ch == " ":
+            out = self._flush()
+            self._space = self._col > len(self.indent)
+            return out
+        self._word += ch
+        return ""
+
+    def _end_line(self) -> None:
+        if self._printed:
+            self._newlines += 1
+        self._mode, self._lead, self._space = "", "", False
+
+    def _new_line(self) -> str:
+        """Line ends owed so far, then the indent."""
+        out = "\n" * min(self._newlines, 2) if self._printed else ""
+        self._newlines = 0
+        self._printed = True
+        self._col = len(self.indent)
+        return out + self.indent
+
+    def _decide(self) -> str:
+        lead, self._lead = self._lead, ""
+        first = lead.split()[0]
+        if lead.startswith(" ") or not any(c.isalnum() for c in first):
+            self._mode = "verbatim"
+            out = self._new_line()
+            room = self.width - self._col
+            self._col += min(len(lead), room)
+            return out + lead[:room]
+        self._mode = "prose"
+        self._col = 0  # nothing typed on this line yet
+        self._word = lead.strip()
+        if not lead.endswith(" "):
+            return ""
+        out = self._flush()
+        self._space = True
+        return out
 
     def _flush(self) -> str:
         if not self._word:
             return ""
         out = ""
         word, self._word = self._word, ""
-        if self._col and self._newlines:
-            out += "\n" * min(self._newlines, 2)
-            self._col = 0
-        self._newlines = 0
-        if self._col and self._col + 1 + len(word) > self.width:
-            out += "\n"
-            self._col = 0
         if self._col == 0:
-            out += self.indent
-            self._col = len(self.indent)
-        elif self._space:
+            out += self._new_line()
+        elif self._space and self._col + 1 + len(word) <= self.width:
             out += " "
             self._col += 1
+        else:
+            out += "\n" + self.indent
+            self._col = len(self.indent)
         while self._col + len(word) > self.width:  # longer than a line
             cut = self.width - self._col
             out += word[:cut] + "\n" + self.indent
@@ -284,17 +342,25 @@ class Conversation:
 
 
 def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator[str]:
-    """Model output -> text ready to type (sanitized, wrapped, indented)."""
+    """Model output -> text ready to type (sanitized, laid out, indented)."""
     wrapper = StreamWrapper(width, indent)
     pending = ""
+    line_start = True
     for piece in pieces:
         pending += piece
         if "<think>" in pending and "</think>" not in pending:
             continue  # wait for the end of a reasoning block
-        out = wrapper.feed(sanitize(pending))
-        pending = ""
+        # keep back what might be the start of "**" or of a "# " heading
+        keep = len(pending) - len(pending.rstrip("*#"))
+        if keep == 0 and pending.endswith(" ") and pending.rstrip(" ").endswith("#"):
+            keep = len(pending) - len(pending.rstrip(" #"))
+        ready, pending = pending[:len(pending) - keep], pending[len(pending) - keep:]
+        if not ready:
+            continue
+        out = wrapper.feed(sanitize(ready, line_start))
+        line_start = ready.endswith("\n")
         if out:
             yield out
-    out = wrapper.feed(sanitize(pending)) + wrapper.finish()
+    out = wrapper.feed(sanitize(pending, line_start)) + wrapper.finish()
     if out:
         yield out

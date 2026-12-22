@@ -384,6 +384,14 @@ class ChatTest(unittest.TestCase):
         out = "".join(chat.printable_stream(iter(["Eins zwei dr", "ei vier fünf sechs"]), 16, 2))
         self.assertEqual(out, "  Eins zwei drei\n  vier fünf\n  sechs")
 
+    def test_ascii_art_keeps_its_layout(self):
+        from typewriter import chat
+        text = "Bitte:\n```\n   /\\\n  /  \\\n |    |\n```\n**Fertig.**\n"
+        for n in (1, 2, 5, 100):
+            out = "".join(chat.printable_stream(
+                [text[i:i + n] for i in range(0, len(text), n)], 30, 2))
+            self.assertEqual(out, "  Bitte:\n\n     //\n    /  /\n   !    !\n\n  Fertig.")
+
     def test_conversation_in_daemon(self):
         fake = FakeMega()
         llm = FakeLLM()
