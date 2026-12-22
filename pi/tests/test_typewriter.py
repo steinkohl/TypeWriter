@@ -457,6 +457,25 @@ class WiggleTest(unittest.TestCase):
 
 
 class CountdownTest(unittest.TestCase):
+    def test_preloaded_model_starts_with_countdown(self):
+        fake = FakeMega()
+        llm = FakeLLM("Hi.")
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
+                               chat_wiggle=0), fake, llm=llm)
+        tw._stop.wait = lambda t=None: False
+        tw.ensure_model()  # at start, in the background
+        self.assertEqual(fake.text, "")  # nothing typed
+        worker = threading.Thread(target=tw.run, daemon=True)
+        worker.start()
+        try:
+            tw._set_chat(True)
+            tw.wait_idle()
+            self.assertEqual(llm.loaded, 1)
+            self.assertTrue(fake.text.startswith("\n5..4..3..2..1..go\n\n\n"), fake.text)
+        finally:
+            tw._stop.set()
+            worker.join(5)
+
     def test_model_loads_on_first_start_then_countdown(self):
         fake = FakeMega()
         llm = FakeLLM("Hi.")

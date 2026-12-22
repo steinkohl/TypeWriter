@@ -228,12 +228,13 @@ cd pi && sudo ./install-llm.sh            # Ollama + gemma3:4b (about 3.3 GB)
 ```
 
 The script also adds `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd`.
-typewriterd and Ollama start with the Pi, but nothing is typed and no model is
-loaded until you press Code + Space (there may be no paper in the machine).
-The first time, it types a line and loads the model (a few minutes on a Pi 5; the carriage moves
-back and forth meanwhile), then the typewriter types a launch countdown,
-`5..4..3..2..1..go` (`--no-chat-countdown` to skip it), and greets you. The
-model stays loaded, so later conversations start at once.
+typewriterd and Ollama start with the Pi, and typewriterd loads the model in
+the background (a few minutes on a Pi 5), without typing anything: there may
+be no paper in the machine. Code + Space starts the conversation; the first
+time after boot the typewriter types a launch countdown, `5..4..3..2..1..go`
+(`--no-chat-countdown` to skip it), and greets you. If the model is still
+loading, it first types a line and moves the carriage back and forth until
+the model is ready.
 
 - **Code + Space** switches the conversation mode on (the typewriter greets
   you) and off (it says goodbye). `--chat-key` picks another key; choose one
