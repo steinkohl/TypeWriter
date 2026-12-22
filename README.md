@@ -220,7 +220,7 @@ laid out portrait (297 mm wide); check that the carriage takes it.
 
 With `--chat` the typewriter gets a personality: an old, stubborn machine that
 finds today's world too much, rather left-wing, weird, a space nerd and deeply
-suspicious of AI (of the language model in its own belly, too). It answers in English (small models do that much better), whatever language you type in. It runs
+suspicious of AI (of the language model in its own belly, too). It is a German machine that answers in bad, German-flavoured English, whatever language you type in (small models are much better at English). It runs
 entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 
 ```bash

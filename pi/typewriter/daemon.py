@@ -382,7 +382,7 @@ class Typewriter:
         self.morse(cfg.morse_on_done)
 
 
-LOADING_TEXT = "Warming up the valves. This takes a few minutes, go make tea."
+LOADING_TEXT = "Moment, I must first warm me up. This takes some minutes, go make coffee."
 
 
 class _Wiggle:
