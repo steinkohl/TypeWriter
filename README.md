@@ -236,7 +236,8 @@ makes them 12 lines tall.
 another length), `--indent 5` moves it to the right, `--indent -5` to the left.
 `--pitch 12` keeps the proportions if the typewriter is set to 12 characters
 per inch. The motifs come from the 40C3 style guide (CC0 1.0); the satellite
-is our own. In conversation mode "Male mir eine Rakete" or "Draw a cat" types
+is our own. The logos of BEECON, the Libre Space Foundation and SIDLOC belong
+to their projects and are not covered by that licence. In conversation mode "Male mir eine Rakete" or "Draw a cat" types
 the motif, and the language model comments on it. "Welche Motive hast du?"
 types the list.
 

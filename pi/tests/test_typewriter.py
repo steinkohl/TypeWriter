@@ -568,7 +568,8 @@ class ArtTest(unittest.TestCase):
             lines = self.art.motif(name).split("\n")
             self.assertLessEqual(max(map(len, lines)), m.width, name)
             self.assertGreater(len(lines), 8, name)
-            self.assertLessEqual(len(lines), 35, name)
+            self.assertLessEqual(len(lines), 46, name)
+            self.assertLessEqual(m.width, 66, name)  # 70 less the indent of the chat
             self.assertTrue(all(keymap.taps_for_char(c) for line in lines for c in line), name)
 
     def test_shapes_and_fill(self):
@@ -613,7 +614,11 @@ class ArtTest(unittest.TestCase):
         for text, name in {
             "Male mir bitte eine Rakete": "rocket", "mal eine katze": "kitty",
             "Kannst du mir das 40C3 Logo zeichnen?": "logo", "Draw me a satellite!": "satellite",
-            "Zeichne eine Winkekatze": "maneki", "Male einen Elefanten": None,
+            "Zeichne eine Winkekatze": "maneki", "Zeig mir das BEECON-Logo": "beecon",
+            "Druck das Logo der Libre Space Foundation": "lsf", "Male das SIDLOC Logo": "sidloc",
+            "Mal mir das Logo": "logo", "Kannst du das Logo zeichnen?": "logo",
+            "Male das ESD-Zeichen": "esd", "Male das Logo von SatNOGS": None,
+            "Was macht BEECON?": None, "Zeig mir den Weg zum Kongress": None, "Male einen Elefanten": None,
             "Erzähl mal von der Rakete": None, "Was ist ein Satellit?": None,
         }.items():
             self.assertEqual(self.art.requested(text), name, text)

@@ -11,7 +11,8 @@ the daisy wheel (motifs/glyphs.txt: how much ink a character puts where), so
 edges come out as edges, not just as light and dark.
 
 The motifs are from the 40C3 style guide (CC0 1.0, events.ccc.de/congress/
-2026/infos/styleguide); the satellite is our own.
+2026/infos/styleguide); the satellite is our own. The logos of BEECON, the
+Libre Space Foundation and SIDLOC belong to their projects.
 """
 
 from __future__ import annotations
@@ -38,7 +39,12 @@ class Motif:
 
 
 MOTIFS: dict[str, Motif] = {
-    "logo": Motif("das Logo des 40C3", r"logo|40c3|würfel|cube", 36),
+    "logo": Motif("das Logo des 40C3", r"40c3|congress|kongress|würfel|cube|"
+                  r"(?:das|dein|euer|ein|the|your|a)\s+logo(?=\W*(?:malen|zeichnen|drucken|$))", 36),
+    "beecon": Motif("das Logo von BEECON", r"beecon\w*|biene\w*|bees?", 60),
+    "lsf": Motif("das Logo der Libre Space Foundation", r"libre\s*space\w*|lsf", 52),
+    "sidloc": Motif("das Logo von SIDLOC", r"sidloc\w*", 66),
+    "esd": Motif("das ESD-Warnzeichen", r"esd\w*|warnzeichen|warnschild|elektrostat\w*", 44),
     "rocket": Motif("eine Rakete", r"rakete\w*|rocket\w*|raumschiff\w*|spaceship\w*", 26),
     "satellite": Motif("ein Satellit", r"satellit\w*|satellite\w*|cubesat\w*|beesat\S*|sonde|probe", 44),
     "star": Motif("ein Stern", r"sterne?|stars?", 28),
@@ -64,7 +70,8 @@ MOTIFS: dict[str, Motif] = {
 
 _DRAW = re.compile(
     r"^\s*(?:bitte\s+)?mal\b|\b(?:male|malen|malst|zeichne\w*|draw|paint|sketch|ascii\S*|bild|"
-    r"picture)\b", re.IGNORECASE)
+    r"picture)\b"
+    r"|\b(?:zeig\w*|druck\w*|tipp\w*|show|print|type)\b.*logos?\b", re.IGNORECASE)
 
 
 def wants_picture(text: str) -> bool:
