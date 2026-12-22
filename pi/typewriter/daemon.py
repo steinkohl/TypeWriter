@@ -238,19 +238,22 @@ class Typewriter:
         that can take minutes), then type the launch countdown."""
         cfg = self.config
 
-        def load_then_count():
+        def load():
             log.info("loading language model %s", cfg.chat_model)
             started = time.monotonic()
             self._conversation.llm.warm_up()
             log.info("language model loaded after %.0f s", time.monotonic() - started)
-            if cfg.chat_countdown:
-                for n in "54321":
-                    yield n + ".."
-                    self._stop.wait(1)
-                yield "go"
+            yield from ()
 
-        self._type_stream(load_then_count(), before="\n", after="\n\n")
+        # say something first, then move the carriage while the model loads
+        self._type_stream(load(), before="\n" + LOADING_TEXT)
         self._model_loaded = True
+        if cfg.chat_countdown:
+            self._type_stream(iter([]), before="\n")
+            for n in "54321":
+                self._type_stream(iter([]), before=n + "..", wiggle=False)
+                self._stop.wait(1)
+            self._type_stream(iter([]), before="go", after="\n\n", wiggle=False)
 
     def _chat_turn(self, turn: ChatTurn) -> None:
         conv = self._conversation
@@ -379,6 +382,9 @@ class Typewriter:
                 pass
         log.info("job done in %.0f s", time.monotonic() - started)
         self.morse(cfg.morse_on_done)
+
+
+LOADING_TEXT = "Warming up the valves. This takes a few minutes, go make tea."
 
 
 class _Wiggle:
