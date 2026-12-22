@@ -14,6 +14,7 @@ typewriterd = "typewriter.daemon:main"
 typewriter-print = "typewriter.cli:main"
 typewriter-test = "typewriter.wiringtest:main"
 typewriter-testpage = "typewriter.testpage:main"
+typewriter-chat = "typewriter.chatsim:main"
 
 [tool.setuptools]
 packages = ["typewriter"]

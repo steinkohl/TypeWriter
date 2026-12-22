@@ -245,6 +245,13 @@ the model is ready.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
   your own. It also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
+- To work on the personality without wasting paper, talk to it in a terminal
+  (also over ssh): `typewriter-chat --persona ~/persona.txt`. The file is
+  created from the current persona and read again for every question; `/help`
+  lists the commands (`/edit`, `/again`, `/new`, `/temp`, ...). A fixed set of
+  test questions: `typewriter-chat --persona ~/persona.txt < pi/persona-fragen.txt`.
+  When you like it, copy it to `/etc/typewriter/persona.txt`, which replaces
+  the built-in one, and restart typewriterd.
 - What it knows about your projects is in `/etc/typewriter/knowledge/`: one
   text file (`.md` or `.txt`) per project, see `_vorlage.md` there. For each
   question the best matching passages are given to the model. Edits work at

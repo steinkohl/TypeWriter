@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import queue
 import socketserver
 import threading
@@ -32,6 +33,7 @@ from . import chat, knowledge
 log = logging.getLogger("typewriterd")
 
 MAX_JOB_BYTES = 1 << 20
+PERSONA_FILE = "/etc/typewriter/persona.txt"  # used instead of the built-in one if it exists
 
 
 @dataclass
@@ -61,9 +63,10 @@ class Config:
     chat_key: keymap.Key = keymap.SPACE  # Code + this key toggles the mode
     chat_url: str = "http://localhost:11434"
     chat_model: str = "gemma3:4b"
-    chat_persona: str = ""  # file with the persona, "" = built-in
+    chat_persona: str = ""  # file with the persona, "" = PERSONA_FILE or built-in
     chat_indent: int = 4
     chat_history: int = 16
+    chat_temperature: float = 0.8  # higher = wilder answers
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 4096
     chat_knowledge: str = knowledge.DEFAULT_DIR  # folder with text files, "" = none
@@ -80,6 +83,30 @@ class ChatTurn:
 
 class JobCancelled(Exception):
     pass
+
+
+def persona_path(config: Config) -> str:
+    """The persona file in use, "" = the built-in persona."""
+    return config.chat_persona or (PERSONA_FILE if os.path.exists(PERSONA_FILE) else "")
+
+
+def load_persona(config: Config) -> str:
+    path = persona_path(config)
+    if not path:
+        return chat.default_persona()
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def make_conversation(config: Config, llm=None) -> chat.Conversation:
+    if llm is None:
+        options = {"num_ctx": config.chat_ctx, "temperature": config.chat_temperature}
+        if config.chat_threads:
+            options["num_thread"] = config.chat_threads
+        llm = chat.OllamaClient(config.chat_url, config.chat_model, options)
+    return chat.Conversation(
+        llm, load_persona(config), config.chat_history,
+        knowledge.Knowledge(config.chat_knowledge) if config.chat_knowledge else None)
 
 
 class Typewriter:
@@ -99,18 +126,7 @@ class Typewriter:
         self._conversation: chat.Conversation | None = None
         self._decoder: chat.KeyDecoder | None = None
         if config.chat:
-            if llm is None:
-                options = {"num_ctx": config.chat_ctx}
-                if config.chat_threads:
-                    options["num_thread"] = config.chat_threads
-                llm = chat.OllamaClient(config.chat_url, config.chat_model, options)
-            persona = None
-            if config.chat_persona:
-                with open(config.chat_persona, encoding="utf-8") as f:
-                    persona = f.read()
-            self._conversation = chat.Conversation(
-                llm, persona, config.chat_history,
-                knowledge.Knowledge(config.chat_knowledge) if config.chat_knowledge else None)
+            self._conversation = make_conversation(config, llm)
             self._decoder = chat.KeyDecoder(
                 self._on_chat_line, lambda: self._link.caps_lock if self._link else None
             )
@@ -488,7 +504,10 @@ def parse_args(argv=None) -> Config:
     g.add_argument("--chat-url", default=d.chat_url, help="Ollama server (%(default)s)")
     g.add_argument("--chat-model", default=d.chat_model, help="Ollama model (%(default)s)")
     g.add_argument("--chat-persona", default=d.chat_persona, metavar="FILE",
-                   help="text file with the personality (default: built-in)")
+                   help=f"text file with the personality (default: {PERSONA_FILE} if it "
+                        "exists, otherwise built-in)")
+    g.add_argument("--chat-temperature", type=float, default=d.chat_temperature,
+                   help="higher = wilder answers, lower = more predictable (%(default)s)")
     g.add_argument("--chat-indent", type=int, default=d.chat_indent,
                    help="indent of the typewriter's answers (%(default)s)")
     g.add_argument("--chat-history", type=int, default=d.chat_history,
@@ -522,7 +541,8 @@ def parse_args(argv=None) -> Config:
         chat=a.chat or a.chat_start_on, chat_start_on=a.chat_start_on,
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
-        chat_history=a.chat_history, chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
+        chat_history=a.chat_history, chat_temperature=a.chat_temperature,
+        chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
         chat_wiggle=a.chat_wiggle, chat_knowledge=a.chat_knowledge,
     )
 

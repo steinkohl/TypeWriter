@@ -16,6 +16,7 @@ python3 -m venv /opt/typewriter/venv
 ln -sf /opt/typewriter/venv/bin/typewriter-print /usr/local/bin/typewriter-print
 ln -sf /opt/typewriter/venv/bin/typewriter-test /usr/local/bin/typewriter-test
 ln -sf /opt/typewriter/venv/bin/typewriter-testpage /usr/local/bin/typewriter-testpage
+ln -sf /opt/typewriter/venv/bin/typewriter-chat /usr/local/bin/typewriter-chat
 
 if [ ! -e /etc/default/typewriterd ]; then
 	cat >/etc/default/typewriterd <<EOF

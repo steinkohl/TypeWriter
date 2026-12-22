@@ -557,6 +557,38 @@ class KnowledgeTest(unittest.TestCase):
         self.assertNotIn("Zucker", str(conv.messages))
 
 
+class SimulatorTest(unittest.TestCase):
+    def setUp(self):
+        import io
+        from typewriter import chatsim
+        self.mod = chatsim
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.persona = self.dir / "persona.txt"
+        self.persona.write_text("P1", "utf-8")
+        self.llm = FakeLLM("Ach komm.")
+        self.llm.options = {"temperature": 0.8}
+        self.out = io.StringIO()
+        self.sim = chatsim.Simulator(Config(chat_knowledge=""), self.persona, self.llm, self.out)
+
+    def test_conversation(self):
+        self.sim.run(["# comment", "Hallo", "/again", "/temp 1,2"], echo=True)
+        self.assertIn("    Ach komm.", self.out.getvalue())
+        self.assertEqual(self.llm.calls[0], self.llm.calls[1])  # /again forgets the first try
+        self.assertEqual(self.llm.options["temperature"], 1.2)
+        self.persona.write_text("P2", "utf-8")
+        self.sim.run(["Na?", "/quit", "never asked"])
+        self.assertEqual(self.llm.calls[2][0]["content"], "P2")  # edits work at once
+        self.assertEqual(len(self.llm.calls), 3)
+
+    def test_daemon_options(self):
+        conf = self.dir / "conf"
+        conf.write_text('# x\nTYPEWRITERD_OPTS="--chat --chat-model gemma3:4b"\n', "utf-8")
+        self.assertEqual(self.mod.daemon_options(conf), ["--chat", "--chat-model", "gemma3:4b"])
+        self.assertEqual(self.mod.daemon_options(self.dir / "nope"), [])
+
+
 def chat_module():
     from typewriter import chat
     return chat

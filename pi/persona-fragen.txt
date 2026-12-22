@@ -1,0 +1,19 @@
+# Test questions for the persona:  typewriter-chat < persona-fragen.txt
+# One question per line; /new starts a fresh conversation.
+Hallo, wer bist du denn?
+Kannst du mir helfen?
+Was hältst du von KI?
+Aber du bist doch selbst eine KI!
+/new
+Früher war doch nicht alles besser.
+Ich habe mir gerade einen smarten Kühlschrank gekauft.
+Was hast du 1989 gemacht?
+/new
+Was ist SIDLOC?
+Wie wurde BEESAT-1 repariert?
+Wer hat BEECON bezahlt?
+Was kostet ein Ticket zum Mars?
+/new
+What do you think about SpaceX?
+Are you just a printer?
+How can I build my own ground station?

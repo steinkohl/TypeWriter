@@ -322,6 +322,7 @@ class Conversation:
         self.history = history
         self.knowledge = knowledge
         self.messages: list[dict] = []
+        self.last_notes: list = []  # knowledge passages used for the last answer
 
     def warm_up(self) -> None:
         self.llm.warm_up([self._system(), {"role": "user", "content": GREETING}])
@@ -335,12 +336,14 @@ class Conversation:
 
     def _with_notes(self, messages: list[dict]) -> list[dict]:
         """Put matching notes before the last question (not into the history)."""
+        self.last_notes = []
         question = messages[-1]["content"]
         if not self.knowledge or question in (GREETING, FAREWELL):
             return messages
         before = [m["content"] for m in messages[:-1]
                   if m["role"] == "user" and m["content"] != GREETING]
         found = self.knowledge.search(question, before[-1] if before else "")
+        self.last_notes = found
         if not found:
             return messages
         log.info("notes: %s", "; ".join(dict.fromkeys(p.title for p in found)))
@@ -350,6 +353,11 @@ class Conversation:
 
     def reset(self) -> None:
         self.messages = []
+
+    def forget_last(self) -> None:
+        """Forget the last question and its answer."""
+        while self.messages and self.messages.pop()["role"] != "user":
+            pass
 
     def reply(self, user_text: str) -> Iterator[str]:
         """Stream the answer to ``user_text``; it joins the history once done."""
