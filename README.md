@@ -224,7 +224,7 @@ the common good, and hostile to AI (to the language model in its own belly, too)
 entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 
 ```bash
-cd pi && sudo ./install-llm.sh            # Ollama + gemma3:4b (about 3.3 GB)
+cd pi && sudo ./install-llm.sh            # Ollama + gemma4:e2b-it-qat (about 4.3 GB)
 ```
 
 The script also adds `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd`.
@@ -245,6 +245,9 @@ the model is ready.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
   your own. It also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
+- Now and then it blows its top and rants for eight to ten sentences:
+  `--chat-rants CHANCE` (default 0.1, four times that when capitalism, AI,
+  subscriptions etc. come up, never on questions about the projects).
 - To work on the personality without wasting paper, talk to it in a terminal
   (also over ssh): `typewriter-chat --persona ~/persona.txt`. The file is
   created from the current persona and read again for every question; `/help`

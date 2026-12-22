@@ -22,6 +22,7 @@ from . import chat, daemon
 OPTIONS_FILE = "/etc/default/typewriterd"
 HELP = """\
 /again       ask the last question again (another roll of the dice)
+/rant        ask the last question again and get an outburst
 /new         forget the conversation, like switching the mode off and on
 /edit        edit the persona file ($EDITOR, otherwise nano)
 /temp 1.0    temperature: higher = wilder, lower = more predictable
@@ -56,14 +57,14 @@ class Simulator:
     def say(self, text: str) -> None:
         print(text, file=self.out, flush=True)
 
-    def ask(self, question: str) -> None:
+    def ask(self, question: str, rant: bool | None = None) -> None:
         conv = self.conversation
         if self.persona_file:
             conv.persona = self.persona_file.read_text("utf-8")
         self.last = question
         started = time.monotonic()
         first = None
-        pieces = chat.printable_stream(conv.reply(question), self.config.width,
+        pieces = chat.printable_stream(conv.reply(question, rant), self.config.width,
                                        self.config.chat_indent)
         try:
             for text in pieces:
@@ -79,7 +80,8 @@ class Simulator:
         self.say("\n")
         titles = ", ".join(dict.fromkeys(p.title for p in conv.last_notes)) or "none"
         self.say(f"[{first or 0:.1f} s to the first word, {time.monotonic() - started:.1f} s "
-                 f"in all; notes: {titles}]")
+                 f"in all; notes: {titles}"
+                 f"{'; outburst' if conv.ranting else ''}]")
         if self.show_notes:
             for p in conv.last_notes:
                 self.say(f"[{p.title}] {p.text}")
@@ -96,9 +98,10 @@ class Simulator:
             return False
         if name == "/new":
             self.greet()
-        elif name == "/again" and self.last:
+        elif name in ("/again", "/rant") and self.last:
             self.conversation.forget_last()
-            self.ask(self.last)
+            self.conversation.ranting = False
+            self.ask(self.last, True if name == "/rant" else None)
         elif name == "/notes":
             self.show_notes = not self.show_notes
             self.say(f"[notes {'shown' if self.show_notes else 'hidden'}]")

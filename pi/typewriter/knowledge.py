@@ -46,6 +46,9 @@ welches wem wen wenn wer werden wie wieso wieviel wird wo wohl wozu zu zum zur
 a about all an and any are as at be been but by can could did do does explain for from
 get has have he here how i if in into is it its just know like many me much my no not
 of on one or our out she so some tell than that the their them then there these they
+bald bisschen echt eigentlich ende endet endlich finde findest ganz genau glaube gut immer
+inzwischen jetzt langsam leider leute meinst schlecht schlimm schlimmer waere wirklich
+wuenschte wuerde zeit bad good really think time
 geht gehts hallo hello hey project projects projekt projekte projekten viel viele vielen
 this to up us was we were what when where which who why will with would you your
 """.split())
@@ -169,9 +172,11 @@ class Knowledge:
 
     def search(self, question: str, previous: str = "", count: int = 3) -> list[Passage]:
         """The passages that fit the question best, best first. ``previous``
-        (the question before) counts less; it helps with "And who built it?"."""
+        (the question before) counts less, and only if this one is a question
+        with hardly any words of its own, like "And who built it?"."""
         passages = self.passages()
-        asked = {w: 0.4 for w in _words(previous)}
+        follow_up = question.rstrip().endswith("?") and len(_words(question)) <= 2
+        asked = {w: 0.4 for w in _words(previous)} if follow_up else {}
         asked.update({w: 1.0 for w in _words(question)})
         scores = [0.0] * len(passages)
         for word, weight in asked.items():

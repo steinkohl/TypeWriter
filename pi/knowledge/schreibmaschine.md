@@ -1,5 +1,5 @@
 # Die sprechende Schreibmaschine
-Keywords: typewriter, Panasonic, KX-R191, du, dich, you, yourself, hardware, software, built, gebaut, Technik, KI, AI, LLM
+Keywords: typewriter, Panasonic, KX-R191, du, dich, you, yourself, hardware, software, built, gebaut, Technik, Sprachmodell, LLM
 
 Die Schreibmaschine ist eine elektronische Typenrad-Schreibmaschine Panasonic KX-R191. Sie kann normal benutzt werden, als Drucker dienen und mit Besuchern auf Papier diskutieren.
 

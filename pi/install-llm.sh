@@ -1,9 +1,9 @@
 #!/bin/sh
 # Local language model for the conversation mode (typewriterd --chat):
 # installs Ollama (official installer) and downloads the model.
-#   sudo ./install-llm.sh [model]      default: gemma3:4b
+#   sudo ./install-llm.sh [model]      default: gemma4:e2b-it-qat
 set -e
-MODEL="${1:-gemma3:4b}"
+MODEL="${1:-gemma4:e2b-it-qat}"
 if ! command -v ollama >/dev/null 2>&1; then
 	curl -fsSL https://ollama.com/install.sh | sh
 fi

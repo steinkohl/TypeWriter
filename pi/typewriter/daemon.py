@@ -62,11 +62,12 @@ class Config:
     chat_start_on: bool = False
     chat_key: keymap.Key = keymap.SPACE  # Code + this key toggles the mode
     chat_url: str = "http://localhost:11434"
-    chat_model: str = "gemma3:4b"
+    chat_model: str = "gemma4:e2b-it-qat"
     chat_persona: str = ""  # file with the persona, "" = PERSONA_FILE or built-in
     chat_indent: int = 4
     chat_history: int = 10
     chat_temperature: float = 0.8  # higher = wilder answers
+    chat_rants: float = 0.1  # chance of an outburst, four times that on sore points
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 4096
     chat_knowledge: str = knowledge.DEFAULT_DIR  # folder with text files, "" = none
@@ -106,7 +107,8 @@ def make_conversation(config: Config, llm=None) -> chat.Conversation:
         llm = chat.OllamaClient(config.chat_url, config.chat_model, options)
     return chat.Conversation(
         llm, load_persona(config), config.chat_history,
-        knowledge.Knowledge(config.chat_knowledge) if config.chat_knowledge else None)
+        knowledge.Knowledge(config.chat_knowledge) if config.chat_knowledge else None,
+        rants=config.chat_rants)
 
 
 class Typewriter:
@@ -512,6 +514,9 @@ def parse_args(argv=None) -> Config:
                    help="indent of the typewriter's answers (%(default)s)")
     g.add_argument("--chat-history", type=int, default=d.chat_history,
                    help="messages the typewriter remembers (%(default)s)")
+    g.add_argument("--chat-rants", type=float, default=d.chat_rants, metavar="CHANCE",
+                   help="chance (0 to 1) that an answer becomes a long outburst; four times "
+                        "that when capitalism, AI, subscriptions etc. come up (%(default)s)")
     g.add_argument("--chat-threads", type=int, default=d.chat_threads,
                    help="CPU cores the model may use (default: all but one)")
     g.add_argument("--chat-ctx", type=int, default=d.chat_ctx,
@@ -541,7 +546,7 @@ def parse_args(argv=None) -> Config:
         chat=a.chat or a.chat_start_on, chat_start_on=a.chat_start_on,
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
-        chat_history=a.chat_history, chat_temperature=a.chat_temperature,
+        chat_history=a.chat_history, chat_temperature=a.chat_temperature, chat_rants=a.chat_rants,
         chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
         chat_wiggle=a.chat_wiggle, chat_knowledge=a.chat_knowledge,
     )

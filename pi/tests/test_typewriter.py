@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from typewriter import keymap
 from typewriter.daemon import Config, JobServer, Typewriter
@@ -557,6 +558,29 @@ class KnowledgeTest(unittest.TestCase):
         self.assertNotIn("Zucker", str(conv.messages))
 
 
+class RantTest(unittest.TestCase):
+    def ask(self, conv, text, **kw):
+        list(conv.reply(text, **kw))
+        return "Stage direction" in conv.llm.calls[-1][-1]["content"]
+
+    def test_outbursts(self):
+        from typewriter import chat
+        conv = chat.Conversation(FakeLLM("Ja."), "P", rants=0.25)
+        with mock.patch("typewriter.chat.random.random", return_value=0.5):
+            self.assertFalse(self.ask(conv, "Wie ist das Wetter?"))
+            self.assertTrue(self.ask(conv, "Turbokapitalismus nervt"))  # sore point
+            self.assertFalse(self.ask(conv, "Turbokapitalismus nervt"))  # not twice in a row
+            self.assertTrue(self.ask(conv, "Na?", rant=True))
+        with mock.patch("typewriter.chat.random.random", return_value=0.0):
+            conv.reset()
+            self.assertFalse(self.ask(conv, chat.GREETING))
+            self.assertTrue(self.ask(conv, "Na?"))
+        self.assertNotIn("Stage direction", str(conv.messages))
+        never = chat.Conversation(FakeLLM("Ja."), "P")
+        with mock.patch("typewriter.chat.random.random", return_value=0.0):
+            self.assertFalse(self.ask(never, "KI ist toll"))
+
+
 class SimulatorTest(unittest.TestCase):
     def setUp(self):
         import io
@@ -570,7 +594,7 @@ class SimulatorTest(unittest.TestCase):
         self.llm = FakeLLM("Ach komm.")
         self.llm.options = {"temperature": 0.8}
         self.out = io.StringIO()
-        self.sim = chatsim.Simulator(Config(chat_knowledge=""), self.persona, self.llm, self.out)
+        self.sim = chatsim.Simulator(Config(chat_knowledge="", chat_rants=0), self.persona, self.llm, self.out)
 
     def test_conversation(self):
         self.sim.run(["# comment", "Hallo", "/again", "/temp 1,2"], echo=True)
@@ -578,7 +602,12 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(self.llm.calls[0], self.llm.calls[1])  # /again forgets the first try
         self.assertEqual(self.llm.options["temperature"], 1.2)
         self.persona.write_text("P2", "utf-8")
-        self.sim.run(["Na?", "/quit", "never asked"])
+        self.sim.run(["Na?"])
+        self.assertNotIn("outburst", self.out.getvalue())
+        self.sim.run(["/rant"])
+        self.assertIn("outburst", self.out.getvalue())
+        self.llm.calls.pop()
+        self.sim.run(["/quit", "never asked"])
         self.assertEqual(self.llm.calls[2][0]["content"], "P2")  # edits work at once
         self.assertEqual(len(self.llm.calls), 3)
 

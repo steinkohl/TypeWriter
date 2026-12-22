@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import re
 import time
 import unicodedata
@@ -257,12 +258,12 @@ class StreamWrapper:
 class OllamaClient:
     """Minimal streaming client for Ollama's /api/chat."""
 
-    def __init__(self, url: str = "http://localhost:11434", model: str = "gemma3:4b",
+    def __init__(self, url: str = "http://localhost:11434", model: str = "gemma4:e2b-it-qat",
                  options: dict | None = None, timeout: float = 300):
         self.url = url.rstrip("/")
         self.model = model
         # num_thread: leave one core to the system, or the Pi stops responding
-        self.options = {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300,
+        self.options = {"temperature": 0.8, "num_ctx": 4096, "num_predict": 450,
                         "num_thread": max(1, (os.cpu_count() or 4) - 1),
                         **(options or {})}
         self.timeout = timeout
@@ -308,23 +309,40 @@ def default_persona() -> str:
 
 
 GREETING = ("[Someone has just switched on the conversation mode and is now sitting at "
-            "your keyboard. Greet them in German, in one or two sentences.]")
+            "your keyboard. Greet them in German, in two or three sentences: something odd "
+            "and funny of your own that makes them want to type back. No welcome phrase.]")
 FAREWELL = ("[The conversation mode is being switched off; in a moment you are an "
             "ordinary typewriter again. Say goodbye in one sentence, in the language of "
             "the conversation so far, German if there was none.]")
+
+
+# Small models cannot do "only sometimes", so the dice are rolled here.
+RANT = ("[Stage direction: this one gets to you, and now you blow your top. Eight to ten "
+        "sentences instead of the usual few. Start with a small detail from what was just "
+        "typed, get worked up over three concrete outrages, each more absurd than the last, "
+        "short breathless sentences, swearing at the system but not at the visitor. Then "
+        "stop abruptly and end with one very calm, dry sentence. Keep the language of the "
+        "visitor.]")
+_SORE_POINTS = re.compile(
+    r"kapitalis|turbo|milliard|billionaire|musk|bezos|starlink|spacex|\babos?\b|abonnement|"
+    r"subscription|\bcloud\b|\bki\b|\bai\b|chatgpt|openai|influencer|werbung|advertis|"
+    r"überwach|surveill|orwell|update|smart|\bapps?\b|social media|startup|konzern",
+    re.IGNORECASE)
 
 
 class Conversation:
     """Persona + the last ``history`` messages."""
 
     def __init__(self, llm, persona: str | None = None, history: int = 10,
-                 knowledge: Knowledge | None = None):
+                 knowledge: Knowledge | None = None, rants: float = 0.0):
         self.llm = llm
         self.persona = persona if persona is not None else default_persona()
         self.history = history
         self.knowledge = knowledge
         self.messages: list[dict] = []
         self.last_notes: list = []  # knowledge passages used for the last answer
+        self.rants = rants  # chance of an outburst; four times that on a sore point
+        self.ranting = False  # the last answer is one
 
     def warm_up(self) -> None:
         self.llm.warm_up([self._system(), {"role": "user", "content": GREETING}])
@@ -353,25 +371,40 @@ class Conversation:
         return messages[:-1] + [{"role": "user", "content":
                                  f"[Notes from your card index:\n{notes}]\n\n{question}"}]
 
+    def _roll_rant(self, question: str) -> bool:
+        """An outburst this time? Never twice in a row, nor on project questions."""
+        if self.ranting or self.last_notes or question in (GREETING, FAREWELL):
+            return False
+        chance = self.rants * (4 if _SORE_POINTS.search(question) else 1)
+        return random.random() < chance
+
     def reset(self) -> None:
         self.messages = []
+        self.ranting = False
 
     def forget_last(self) -> None:
         """Forget the last question and its answer."""
         while self.messages and self.messages.pop()["role"] != "user":
             pass
 
-    def reply(self, user_text: str) -> Iterator[str]:
-        """Stream the answer to ``user_text``; it joins the history once done."""
+    def reply(self, user_text: str, rant: bool | None = None) -> Iterator[str]:
+        """Stream the answer to ``user_text``; it joins the history once done.
+        ``rant`` forces an outburst (True) or prevents it (False)."""
         self.messages.append({"role": "user", "content": user_text})
         self.messages = self.messages[-self.history:]
         while self.messages and self.messages[0]["role"] != "user":
             self.messages.pop(0)
+        messages = self._with_notes(self.messages)
+        self.ranting = self._roll_rant(user_text) if rant is None else rant
+        if self.ranting:
+            log.info("outburst")
+            messages = messages[:-1] + [
+                {"role": "user", "content": messages[-1]["content"] + "\n\n" + RANT}]
         answer = []
         started = time.monotonic()
         first = None
         try:
-            for piece in self.llm.chat([self._system()] + self._with_notes(self.messages)):
+            for piece in self.llm.chat([self._system()] + messages):
                 if first is None:
                     first = time.monotonic() - started
                 answer.append(piece)
