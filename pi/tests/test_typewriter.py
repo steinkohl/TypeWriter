@@ -399,7 +399,7 @@ class ChatTest(unittest.TestCase):
     def test_conversation_in_daemon(self):
         fake = FakeMega()
         llm = FakeLLM()
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True, chat_countdown=False,
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
                                morse_on_connect=""), fake, llm=llm)
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
@@ -438,7 +438,7 @@ class WiggleTest(unittest.TestCase):
     def test_carriage_moves_while_thinking(self):
         fake = FakeMega()
         tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
-                               chat_start_on=True, chat_countdown=False,
+                               chat_start_on=True,
                                morse_on_connect=""), fake, llm=SlowLLM())
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
@@ -456,13 +456,12 @@ class WiggleTest(unittest.TestCase):
             worker.join(5)
 
 
-class CountdownTest(unittest.TestCase):
-    def test_preloaded_model_starts_with_countdown(self):
+class ModelLoadingTest(unittest.TestCase):
+    def test_preloaded_model_starts_at_once(self):
         fake = FakeMega()
         llm = FakeLLM("Hi.")
         tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
                                chat_wiggle=0), fake, llm=llm)
-        tw._stop.wait = lambda t=None: False
         tw.ensure_model()  # at start, in the background
         self.assertEqual(fake.text, "")  # nothing typed
         worker = threading.Thread(target=tw.run, daemon=True)
@@ -471,32 +470,31 @@ class CountdownTest(unittest.TestCase):
             tw._set_chat(True)
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
-            self.assertTrue(fake.text.startswith("\n5..4..3..2..1..go\n\n\n"), fake.text)
+            self.assertEqual(fake.text, "\n    Hi.\n\n")
         finally:
             tw._stop.set()
             worker.join(5)
 
-    def test_model_loads_on_first_start_then_countdown(self):
+    def test_line_is_typed_while_model_loads(self):
         fake = FakeMega()
         llm = FakeLLM("Hi.")
         tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
                                chat_wiggle=0), fake, llm=llm)
-        tw._stop.wait = lambda t=None: False  # no real seconds between the numbers
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
         try:
-            self.assertEqual(llm.loaded, 0)  # nothing loaded before Code + Space
+            self.assertEqual(llm.loaded, 0)
             tw._set_chat(True)
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
             self.assertTrue(fake.text.startswith(
                 "\nWarming up the valves. This takes a few minutes, go make tea."
-                "\n5..4..3..2..1..go\n\n\n"), fake.text)
+                "\n\n    Hi.\n\n"), fake.text)
             tw._set_chat(False)
             tw._set_chat(True)
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)  # stays loaded
-            self.assertEqual(fake.text.count("..go"), 1)
+            self.assertEqual(fake.text.count("Warming up"), 1)
         finally:
             tw._stop.set()
             worker.join(5)

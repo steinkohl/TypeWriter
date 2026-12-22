@@ -67,7 +67,6 @@ class Config:
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 2048
     chat_wiggle: int = 4  # carriage steps back and forth while thinking, 0 = still
-    chat_countdown: bool = True  # type 5..4..3..2..1..go once the model has loaded
 
 
 @dataclass
@@ -93,7 +92,6 @@ class Typewriter:
         self._cancel = threading.Event()
         self._printing = False
         self._model_loaded = False  # chat: model in memory (loaded at start)
-        self._greeted = False  # chat: countdown typed already
         self._model_lock = threading.Lock()
         self._stop = threading.Event()
         self.chatting = False
@@ -248,28 +246,19 @@ class Typewriter:
             self._model_loaded = True
             log.info("language model loaded after %.0f s", time.monotonic() - started)
 
-    def _load_model(self) -> None:
-        """First Code + Space: wait for the model if it is still loading (one
-        line, then the carriage moves), then type the launch countdown."""
-        cfg = self.config
-        if not self._model_loaded:
-            def load():
-                self.ensure_model()
-                yield from ()
-            self._type_stream(load(), before="\n" + LOADING_TEXT)
-        self._greeted = True
-        if cfg.chat_countdown:
-            self._type_stream(iter([]), before="\n")
-            for n in "54321":
-                self._type_stream(iter([]), before=n + "..", wiggle=False)
-                self._stop.wait(1)
-            self._type_stream(iter([]), before="go", after="\n\n", wiggle=False)
+    def _wait_for_model(self) -> None:
+        """Code + Space while the model is still loading: type a line, then
+        move the carriage until it is ready."""
+        def load():
+            self.ensure_model()
+            yield from ()
+        self._type_stream(load(), before="\n" + LOADING_TEXT, after="\n")
 
     def _chat_turn(self, turn: ChatTurn) -> None:
         conv = self._conversation
-        if turn.kind == "start" and not self._greeted:
+        if turn.kind == "start" and not self._model_loaded:
             try:
-                self._load_model()
+                self._wait_for_model()
             except (OSError, RuntimeError, ValueError) as exc:
                 log.error("language model did not load: %s", exc)
                 self._type_stream(iter(["(Kein Anschluss unter dieser Nummer: das "
@@ -294,8 +283,7 @@ class Typewriter:
         if turn.kind == "stop":
             conv.reset()
 
-    def _type_stream(self, pieces, before: str = "", after: str = "",
-                     wiggle: bool = True) -> None:
+    def _type_stream(self, pieces, before: str = "", after: str = "") -> None:
         """Type text as it arrives (keyboard locked meanwhile, Code cancels)."""
         link = self._ensure_link()
         if link is None:
@@ -319,7 +307,7 @@ class Typewriter:
             texts.put(done)
 
         threading.Thread(target=produce, name="llm-stream", daemon=True).start()
-        wiggle = _Wiggle(link, cfg.chat_wiggle if wiggle else 0, cfg.key_gap_ms)
+        wiggle = _Wiggle(link, cfg.chat_wiggle, cfg.key_gap_ms)
         idle_since = time.monotonic()
         try:
             while True:
@@ -509,8 +497,6 @@ def parse_args(argv=None) -> Config:
     g.add_argument("--chat-wiggle", type=int, default=d.chat_wiggle, metavar="STEPS",
                    help="move the carriage this many steps back and forth while the "
                         "model is thinking, 0 = keep still (%(default)s)")
-    g.add_argument("--no-chat-countdown", dest="chat_countdown", action="store_false",
-                   help="don't type 5..4..3..2..1..go when the model has loaded")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -532,7 +518,7 @@ def parse_args(argv=None) -> Config:
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
         chat_history=a.chat_history, chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
-        chat_wiggle=a.chat_wiggle, chat_countdown=a.chat_countdown,
+        chat_wiggle=a.chat_wiggle,
     )
 
 
