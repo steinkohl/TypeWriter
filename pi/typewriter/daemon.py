@@ -164,6 +164,13 @@ class Typewriter:
                 self._stop.wait(3)
             return None
         log.info("connected to the Mega")
+        try:
+            if link.query_status().get("minimal") == "1":
+                log.warning("the MINIMAL firmware is on the Mega: no keyboard passthrough, "
+                            "no conversation mode. Flash the full one: "
+                            "cd firmware && pio run -t upload")
+        except LinkError:
+            pass
         self._link = link
         self.morse(self.config.morse_on_connect)
         return link
