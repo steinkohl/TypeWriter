@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import unicodedata
 import urllib.request
 from importlib import resources
@@ -263,13 +264,19 @@ class Conversation:
         while self.messages and self.messages[0]["role"] != "user":
             self.messages.pop(0)
         answer = []
+        started = time.monotonic()
+        first = None
         try:
             for piece in self.llm.chat([{"role": "system", "content": self.persona}]
                                        + self.messages):
+                if first is None:
+                    first = time.monotonic() - started
                 answer.append(piece)
                 yield piece
         finally:
             text = "".join(answer).strip()
+            log.info("answer (first word after %.1f s, done after %.1f s): %s",
+                     first or 0, time.monotonic() - started, text or "-")
             if text:
                 self.messages.append({"role": "assistant", "content": text})
             else:
