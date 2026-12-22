@@ -67,7 +67,7 @@ class Config:
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 2048
     chat_wiggle: int = 4  # carriage steps back and forth while thinking, 0 = still
-    chat_countdown: int = 300  # s after the model loaded: type 5..4..3..2..1..go, 0 = off
+    chat_countdown: bool = True  # type 5..4..3..2..1..go once the model has loaded
 
 
 @dataclass
@@ -92,6 +92,7 @@ class Typewriter:
         self._jobs: queue.Queue[str | ChatTurn] = queue.Queue()
         self._cancel = threading.Event()
         self._printing = False
+        self._model_loaded = False  # chat: loaded on the first Code + Space
         self._stop = threading.Event()
         self.chatting = False
         self._conversation: chat.Conversation | None = None
@@ -232,20 +233,35 @@ class Typewriter:
             log.info("typed: %s", line)
             self._jobs.put(ChatTurn("line", line))
 
-    def countdown(self) -> None:
-        """Queue the launch countdown "5..4..3..2..1..go" (ready signal)."""
-        self._jobs.put(ChatTurn("countdown"))
+    def _load_model(self) -> None:
+        """First Code + Space: load the model (the carriage moves meanwhile,
+        that can take minutes), then type the launch countdown."""
+        cfg = self.config
 
-    def _chat_turn(self, turn: ChatTurn) -> None:
-        conv = self._conversation
-        if turn.kind == "countdown":
-            def ticks():
+        def load_then_count():
+            log.info("loading language model %s", cfg.chat_model)
+            started = time.monotonic()
+            self._conversation.llm.warm_up()
+            log.info("language model loaded after %.0f s", time.monotonic() - started)
+            if cfg.chat_countdown:
                 for n in "54321":
                     yield n + ".."
                     self._stop.wait(1)
                 yield "go"
-            self._type_stream(ticks(), before="\n", after="\n\n", wiggle=False)
-            return
+
+        self._type_stream(load_then_count(), before="\n", after="\n\n")
+        self._model_loaded = True
+
+    def _chat_turn(self, turn: ChatTurn) -> None:
+        conv = self._conversation
+        if turn.kind == "start" and not self._model_loaded:
+            try:
+                self._load_model()
+            except (OSError, RuntimeError, ValueError) as exc:
+                log.error("language model did not load: %s", exc)
+                self._type_stream(iter(["(Kein Anschluss unter dieser Nummer: das "
+                                        "Sprachmodell antwortet nicht.)"]), after="\n\n")
+                return
         if turn.kind == "start":
             conv.reset()
             prompt, before = chat.GREETING, "\n"
@@ -477,9 +493,8 @@ def parse_args(argv=None) -> Config:
     g.add_argument("--chat-wiggle", type=int, default=d.chat_wiggle, metavar="STEPS",
                    help="move the carriage this many steps back and forth while the "
                         "model is thinking, 0 = keep still (%(default)s)")
-    g.add_argument("--chat-countdown", type=int, default=d.chat_countdown, metavar="SECONDS",
-                   help="after the model has loaded at start, wait this long and type "
-                        "5..4..3..2..1..go as the ready signal, 0 = off (%(default)s)")
+    g.add_argument("--no-chat-countdown", dest="chat_countdown", action="store_false",
+                   help="don't type 5..4..3..2..1..go when the model has loaded")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -513,26 +528,6 @@ def main(argv=None) -> None:
 
         port = FakeMega(echo=True)
     typewriter = Typewriter(config, port)
-    if config.chat:
-        def warm_up():
-            # Ollama may still be starting (boot): keep trying for a while
-            for attempt in range(60):
-                try:
-                    typewriter._conversation.llm.warm_up()
-                    log.info("language model %s loaded", config.chat_model)
-                    if config.chat_countdown > 0:
-                        log.info("countdown in %d s", config.chat_countdown)
-                        if not typewriter._stop.wait(config.chat_countdown):
-                            typewriter.countdown()
-                    return
-                except Exception as exc:
-                    if attempt == 0:
-                        log.warning("language model not ready yet (%s), retrying; is Ollama "
-                                    "running and the model pulled?  ollama pull %s",
-                                    exc, config.chat_model)
-                    time.sleep(10)
-            log.error("language model %s did not load", config.chat_model)
-        threading.Thread(target=warm_up, name="llm-warm-up", daemon=True).start()
     server = JobServer((config.host, config.port), typewriter)
     threading.Thread(target=server.serve_forever, name="job-server", daemon=True).start()
     log.info("listening on %s:%d", config.host, config.port)

@@ -336,6 +336,10 @@ class FakeLLM:
     def __init__(self, answer="Früher war mehr Farbband. 🚀 **Ja**"):
         self.answer = answer
         self.calls = []
+        self.loaded = 0
+
+    def warm_up(self):
+        self.loaded += 1
 
     def chat(self, messages):
         self.calls.append(messages)
@@ -395,7 +399,7 @@ class ChatTest(unittest.TestCase):
     def test_conversation_in_daemon(self):
         fake = FakeMega()
         llm = FakeLLM()
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True, chat_countdown=False,
                                morse_on_connect=""), fake, llm=llm)
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
@@ -434,7 +438,8 @@ class WiggleTest(unittest.TestCase):
     def test_carriage_moves_while_thinking(self):
         fake = FakeMega()
         tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
-                               chat_start_on=True, morse_on_connect=""), fake, llm=SlowLLM())
+                               chat_start_on=True, chat_countdown=False,
+                               morse_on_connect=""), fake, llm=SlowLLM())
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
         try:
@@ -452,17 +457,25 @@ class WiggleTest(unittest.TestCase):
 
 
 class CountdownTest(unittest.TestCase):
-    def test_countdown(self):
+    def test_model_loads_on_first_start_then_countdown(self):
         fake = FakeMega()
-        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect=""),
-                        fake, llm=FakeLLM())
+        llm = FakeLLM("Hi.")
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, chat=True, morse_on_connect="",
+                               chat_wiggle=0), fake, llm=llm)
         tw._stop.wait = lambda t=None: False  # no real seconds between the numbers
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
         try:
-            tw.countdown()
+            self.assertEqual(llm.loaded, 0)  # nothing loaded before Code + Space
+            tw._set_chat(True)
             tw.wait_idle()
-            self.assertEqual(fake.text, "\n5..4..3..2..1..go\n\n")
+            self.assertEqual(llm.loaded, 1)
+            self.assertTrue(fake.text.startswith("\n5..4..3..2..1..go\n\n\n"), fake.text)
+            tw._set_chat(False)
+            tw._set_chat(True)
+            tw.wait_idle()
+            self.assertEqual(llm.loaded, 1)  # stays loaded
+            self.assertEqual(fake.text.count("go"), 1)
         finally:
             tw._stop.set()
             worker.join(5)
