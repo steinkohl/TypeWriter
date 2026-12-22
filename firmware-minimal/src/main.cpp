@@ -19,6 +19,9 @@
  *                       the keyboard side) is pulled low in turn while the
  *                       others are read with pull-up; reports "low <pin>"
  *                       (low by itself: GND) and "short <pin> <pin>"
+ *   Y                   LED polarity test on the keyboard side: 5x D39 high /
+ *                       D6 low, then D39 low / D6 high, 1 s each (the LED
+ *                       wire has a 330 ohm resistor), then both released
  *   ?                   status
  *   P, X, H, L, M       accepted and ignored
  *
@@ -222,6 +225,25 @@ static void cmdConnections()
 	Serial.println(F("ok"));
 }
 
+static void cmdLedToggle()
+{
+	for (uint8_t i = 0; i < 5; i++) {
+		for (uint8_t phase = 0; phase < 2; phase++) {
+			digitalWrite(39, phase ? LOW : HIGH);
+			digitalWrite(6, phase ? HIGH : LOW);
+			pinMode(39, OUTPUT);
+			pinMode(6, OUTPUT);
+			Serial.println(phase ? F("led D39=low D6=high") : F("led D39=high D6=low"));
+			delay(1000);
+		}
+	}
+	pinMode(39, INPUT);
+	pinMode(6, INPUT);
+	digitalWrite(39, LOW);
+	digitalWrite(6, LOW);
+	Serial.println(F("ok"));
+}
+
 static void handleLine(const char *p)
 {
 	while (*p == ' ') {
@@ -235,6 +257,9 @@ static void handleLine(const char *p)
 		break;
 	case 'W':
 		cmdConnections();
+		break;
+	case 'Y':
+		cmdLedToggle();
 		break;
 	case '?':
 		Serial.println(F("status fw=" FW_VERSION " minimal=1 passthrough=0 scans=2 "
