@@ -65,7 +65,7 @@ class Config:
     chat_model: str = "gemma3:4b"
     chat_persona: str = ""  # file with the persona, "" = PERSONA_FILE or built-in
     chat_indent: int = 4
-    chat_history: int = 16
+    chat_history: int = 10
     chat_temperature: float = 0.8  # higher = wilder answers
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 4096

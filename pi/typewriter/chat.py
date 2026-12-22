@@ -317,7 +317,7 @@ FAREWELL = ("[The conversation mode is being switched off; in a moment you are a
 class Conversation:
     """Persona + the last ``history`` messages."""
 
-    def __init__(self, llm, persona: str | None = None, history: int = 16,
+    def __init__(self, llm, persona: str | None = None, history: int = 10,
                  knowledge: Knowledge | None = None):
         self.llm = llm
         self.persona = persona if persona is not None else default_persona()

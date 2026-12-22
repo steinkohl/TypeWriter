@@ -264,7 +264,7 @@ the model is ready.
   `gemma3:1b` for speed). On a Pi 5 with 8 GB a 3–4B model answers at a few
   tokens per second, still faster than the typewriter types. The model is
   loaded when typewriterd starts and stays in memory.
-- The typewriter remembers the last 16 messages (`--chat-history`); switching
+- The typewriter remembers the last 10 messages (`--chat-history`); switching
   the mode off forgets the conversation.
 
 ### If the typewriter suddenly types very fast and then prints garbage
