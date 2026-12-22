@@ -276,6 +276,7 @@ class OllamaClient:
 
     def chat(self, messages: list[dict]) -> Iterator[str]:
         body = {"model": self.model, "messages": messages, "stream": True,
+                "think": False,  # newer models would think silently for minutes
                 "keep_alive": -1, "options": self.options}
         with self._post("/api/chat", body) as resp:
             for raw in resp:
@@ -295,6 +296,7 @@ class OllamaClient:
         a Pi; Ollama keeps what it has read, so the first answer that starts
         with the same messages comes much sooner."""
         body = {"model": self.model, "messages": messages, "stream": False,
+                "think": False,
                 "keep_alive": -1, "options": {**self.options, "num_predict": 1}}
         with self._post("/api/chat", body) as resp:
             resp.read()
