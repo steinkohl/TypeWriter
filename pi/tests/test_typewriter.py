@@ -618,6 +618,23 @@ class ArtTest(unittest.TestCase):
         }.items():
             self.assertEqual(self.art.requested(text), name, text)
 
+    def test_asking_for_the_motifs(self):
+        for text in ("Welche Motive hast du?", "Welche Bilder kannst du malen?",
+                     "Was kannst du alles zeichnen?", "Kannst du auch malen?",
+                     "What can you draw?", "Can you draw?"):
+            self.assertTrue(self.art.wants_list(text), text)
+        for text in ("Male eine Rakete", "Kannst du eine Katze malen?", "Was ist SatNOGS?",
+                     "Kannst du einen Elefanten malen?", "Was war sein Motiv?",
+                     "Can you draw a cat?", "Can you draw an elephant?"):
+            self.assertFalse(self.art.wants_list(text), text)
+        from typewriter import chat
+        llm = FakeLLM("Such dir was aus.")
+        out = "".join(chat.answer(chat.Conversation(llm, "P"), "Welche Motive hast du?", 70, 4))
+        self.assertTrue(all(m.title in " ".join(out.split()) for m in self.art.MOTIFS.values()))
+        self.assertLessEqual(max(map(len, out.split("\n"))), 70)
+        self.assertTrue(out.endswith("\n\n    Such dir was aus."))
+        self.assertIn("complete list", llm.calls[0][-1]["content"])
+
     def test_picture_in_the_conversation(self):
         from typewriter import chat
         llm = FakeLLM("Kunst.")

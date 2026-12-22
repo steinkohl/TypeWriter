@@ -46,11 +46,11 @@ MOTIFS: dict[str, Motif] = {
     "kitty": Motif("ein Katzenkopf", r"katzen?\w*|kätzchen|cats?|kitty|kitten", 40),
     "maneki": Motif("eine Winkekatze", r"winkekatze\w*|glückskatze\w*|maneki\S*|lucky cat", 40),
     "unicorn": Motif("ein Pferdekopf", r"pferd\w*|horse|zebra", 44),
-    "mona": Motif("Mona, das Einhorn", r"mona|einhorn\w*|unicorns?", 44),
-    "bep": Motif("bep, der Erzfeind von bip", r"bep", 34),
-    "bip": Motif("bip, das Platinenwesen", r"bip|platine\w*|circuit", 48),
-    "adam": Motif("Adam, das Dreieck", r"adam|dreieck|triangle", 40),
-    "barbara": Motif("Barbara, der Kreis", r"barbara|kreis|circle", 40),
+    "mona": Motif("Mona (das Einhorn)", r"mona|einhorn\w*|unicorns?", 44),
+    "bep": Motif("bep (der Erzfeind von bip)", r"bep", 34),
+    "bip": Motif("bip (das Platinenwesen)", r"bip|platine\w*|circuit", 48),
+    "adam": Motif("Adam (das Dreieck)", r"adam|dreieck|triangle", 40),
+    "barbara": Motif("Barbara (der Kreis)", r"barbara|kreis|circle", 40),
     "heart": Motif("ein Herz", r"herz\w*|hearts?", 26),
     "phone": Motif("ein Telefon", r"telefon\w*|(?:tele)?phone", 44),
     "mate": Motif("eine Flasche Mate", r"mate|flasche|bottle|getränk", 14),
@@ -69,6 +69,20 @@ _DRAW = re.compile(
 
 def wants_picture(text: str) -> bool:
     return bool(_DRAW.search(text))
+
+
+_LIST = re.compile(
+    r"\b(?:motive|motifs?)\b"
+    r"|\b(?:welche|was für|which|what)\s+(?:\w+\s+)?(?:bilder|pictures|drawings|ascii\S*)\b"
+    r"|\bwas\s+(?:\w+\s+){0,3}(?:malen|zeichnen)\b|\bwhat\s+(?:\w+\s+){0,3}(?:draw|paint)\b"
+    r"|\bkannst du\s+(?:auch\s+)?(?:bilder\s+|was\s+|etwas\s+)?(?:malen|zeichnen)\b"
+    r"|\bcan you\s+(?:draw|paint)(?:\s+(?:pictures|something|anything))?\s*\?",
+    re.IGNORECASE)
+
+
+def wants_list(text: str) -> bool:
+    """Somebody asks what there is: "Welche Motive kannst du malen?\""""
+    return bool(_LIST.search(text)) and not requested(text)
 
 
 def requested(text: str) -> str | None:

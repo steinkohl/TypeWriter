@@ -19,6 +19,7 @@ import logging
 import os
 import random
 import re
+import textwrap
 import time
 import unicodedata
 import urllib.request
@@ -452,6 +453,10 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
 _DRAWN = ("[Stage direction: you have just typed the picture above yourself, letter by letter: "
           "{title}. Do not draw anything now. Comment on your work in one or two sentences, "
           "like an unappreciated artist, in the language of the visitor.]")
+_LISTED = ("[Stage direction: you have just typed the complete list of the pictures you can draw, "
+           "it is above. Do not repeat it and do not draw anything now. Invite the visitor in one "
+           "or two sentences to pick one, for example with \"Male mir eine Rakete\", in the "
+           "language of the visitor.]")
 _NOT_DRAWN = ("[Stage direction: you can only draw these pictures: {titles}. If the visitor asked "
               "for a picture, do not draw anything; decline with a joke and offer two or three of "
               "these that come close, in the language of the visitor.]")
@@ -462,7 +467,15 @@ def answer(conv: Conversation, question: str, width: int, indent: int,
     """Everything to type for ``question``: a picture if one was asked for,
     then what the model says."""
     direction = ""
-    if question not in (GREETING, FAREWELL) and art.wants_picture(question):
+    if question in (GREETING, FAREWELL):
+        pass
+    elif art.wants_list(question):  # typed from the real list, the model would invent some
+        log.info("list of pictures")
+        space = " " * indent
+        yield textwrap.fill(", ".join(m.title for m in art.MOTIFS.values()) + ".", width,
+                            initial_indent=space, subsequent_indent=space) + "\n\n"
+        direction = _LISTED
+    elif art.wants_picture(question):
         name = art.requested(question)
         try:
             if name:
