@@ -248,6 +248,17 @@ background (it waits for Ollama if needed), after that Code + Space works.
 - The typewriter remembers the last 16 messages (`--chat-history`); switching
   the mode off forgets the conversation.
 
+### If the typewriter suddenly types very fast and then prints garbage
+
+It buffers keys. When the Pi types faster than it prints (mostly while the
+carriage returns), it later catches up at full speed and the daisy wheel motor
+can lose steps; then every character is wrong until the typewriter is switched
+off and on. typewriterd paces the keys (`--key-gap 110`, `--return-gap 400`,
+`--return-gap-per-col 12` ms per character of the line); raise them in
+`/etc/default/typewriterd` if it still happens, e.g.
+`--key-gap 140 --return-gap-per-col 20`. A weak contact at the stepper motor
+cable makes it worse.
+
 ## Morse code on the caps lock LED
 
 The caps lock LED is routed through the Mega (see

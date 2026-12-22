@@ -40,9 +40,12 @@ class Config:
     host: str = "0.0.0.0"
     port: int = 9100
     width: int = 70
-    key_gap_ms: int = 75
-    return_gap_ms: int = 300
-    return_gap_per_col_ms: int = 0
+    # The typewriter buffers keys. Typed too fast (above all during a long
+    # carriage return) it catches up at full speed, and its stepper motor can
+    # lose steps: wrong characters until it is switched off and on again.
+    key_gap_ms: int = 110
+    return_gap_ms: int = 400
+    return_gap_per_col_ms: int = 12
     hold_scans: int = 2
     leading_newline: bool = True
     simulate: bool = False
