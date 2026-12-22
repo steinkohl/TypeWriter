@@ -496,8 +496,10 @@ class Tester:
         problems = []
         self.link.set_led("on")
         if self.ask("   Is the caps lock LED on now?") == "n":
-            problems.append("LED does not light: check D39 -> 330 Ω -> keyboard R5, and that "
-                            "keyboard R4 is on GND")
+            problems.append("LED does not light: check keyboard R5 -> D45 and keyboard R4 -> "
+                            "D44. The Mega lights it through its internal pull-up only (no "
+                            "series resistor), so it is dim at best; an LED fitted the other "
+                            "way round stays dark")
         self.link.set_led("off")
         if self.ask("   Is it off now?") == "n":
             problems.append("LED stays on: CAPS_LED_ON_LEVEL is probably the wrong way round")
@@ -507,12 +509,12 @@ class Tester:
         self.drain()
         event = self.wait_event("C", 20)
         if event is None:
-            problems.append("No caps lock change seen on D38: check mainboard R5 -> D38 and the "
-                            "10 kΩ to GND (or the typewriter has no LED signal there)")
+            problems.append("No caps lock change seen on D38: mainboard R5 must be wired to D38 "
+                            "(the typewriter's caps lock LED signal)")
         else:
             lit = self.ask("   Does the LED show caps lock now?")
             if lit == "n":
-                problems.append("Caps lock seen, but the LED does not follow: check D39 wiring")
+                problems.append("Caps lock seen, but the LED does not follow: check keyboard R5 -> D45")
             self.say("   Press Caps Lock again to switch it off.")
             self.wait_event("C", 20)
 
