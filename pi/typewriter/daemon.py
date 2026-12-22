@@ -63,6 +63,7 @@ class Config:
     chat_history: int = 16
     chat_threads: int = 0  # 0 = all cores but one
     chat_ctx: int = 2048
+    chat_wiggle: int = 4  # carriage steps back and forth while thinking, 0 = still
 
 
 @dataclass
@@ -258,9 +259,40 @@ class Typewriter:
         self._printing = True
         link.set_passthrough(False)
         column = 0
+        # The model is slow: read it in a thread, so the carriage can move
+        # back and forth while there is nothing to type yet ("thinking").
+        texts: queue.Queue = queue.Queue()
+        done = object()
+
+        def produce():
+            try:
+                for text in _chain([before], pieces, [after]):
+                    texts.put(text)
+            except Exception as exc:
+                texts.put(exc)
+            texts.put(done)
+
+        threading.Thread(target=produce, name="llm-stream", daemon=True).start()
+        wiggle = _Wiggle(link, cfg.chat_wiggle, cfg.key_gap_ms)
+        idle_since = time.monotonic()
         try:
-            for text in _chain([before], pieces, [after]):
-                for tap in keymap.taps_for_text(text):
+            while True:
+                if self._cancel.is_set():
+                    wiggle.home()
+                    link.cancel()
+                    raise JobCancelled()
+                try:
+                    item = texts.get(timeout=0.2)
+                except queue.Empty:
+                    if time.monotonic() - idle_since > 0.8:
+                        wiggle.step()
+                    continue
+                wiggle.home()
+                if item is done:
+                    break
+                if isinstance(item, Exception):
+                    raise item
+                for tap in keymap.taps_for_text(item):
                     if self._cancel.is_set():
                         link.cancel()
                         raise JobCancelled()
@@ -271,6 +303,7 @@ class Typewriter:
                         gap = cfg.key_gap_ms
                         column += 1
                     link.tap(tap.keys, gap)
+                idle_since = time.monotonic()
         finally:
             self._printing = False
             try:
@@ -313,6 +346,34 @@ class Typewriter:
                 pass
         log.info("job done in %.0f s", time.monotonic() - started)
         self.morse(cfg.morse_on_done)
+
+
+class _Wiggle:
+    """Moves the carriage a few steps right and back (space / cursor left)
+    while the model is thinking, and back to where it started."""
+
+    def __init__(self, link: Link, steps: int, gap_ms: int):
+        self.link, self.steps, self.gap = link, steps, gap_ms
+        self.offset = 0
+        self.forward = True
+
+    def step(self) -> None:
+        if self.steps <= 0:
+            return
+        if self.forward:
+            self.link.tap((keymap.SPACE,), self.gap)
+            self.offset += 1
+            self.forward = self.offset < self.steps
+        else:
+            self.link.tap((keymap.CURSOR_LEFT,), self.gap)
+            self.offset -= 1
+            self.forward = self.offset <= 0
+
+    def home(self) -> None:
+        while self.offset > 0:
+            self.link.tap((keymap.CURSOR_LEFT,), self.gap)
+            self.offset -= 1
+        self.forward = True
 
 
 def _chain(*parts):
@@ -396,6 +457,9 @@ def parse_args(argv=None) -> Config:
                    help="CPU cores the model may use (default: all but one)")
     g.add_argument("--chat-ctx", type=int, default=d.chat_ctx,
                    help="context window in tokens; more needs more RAM (%(default)s)")
+    g.add_argument("--chat-wiggle", type=int, default=d.chat_wiggle, metavar="STEPS",
+                   help="move the carriage this many steps back and forth while the "
+                        "model is thinking, 0 = keep still (%(default)s)")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -417,6 +481,7 @@ def parse_args(argv=None) -> Config:
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
         chat_history=a.chat_history, chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
+        chat_wiggle=a.chat_wiggle,
     )
 
 
@@ -430,12 +495,19 @@ def main(argv=None) -> None:
     typewriter = Typewriter(config, port)
     if config.chat:
         def warm_up():
-            try:
-                typewriter._conversation.llm.warm_up()
-                log.info("language model %s loaded", config.chat_model)
-            except Exception as exc:
-                log.warning("language model not ready (%s): is Ollama running and the "
-                            "model pulled?  ollama pull %s", exc, config.chat_model)
+            # Ollama may still be starting (boot): keep trying for a while
+            for attempt in range(60):
+                try:
+                    typewriter._conversation.llm.warm_up()
+                    log.info("language model %s loaded", config.chat_model)
+                    return
+                except Exception as exc:
+                    if attempt == 0:
+                        log.warning("language model not ready yet (%s), retrying; is Ollama "
+                                    "running and the model pulled?  ollama pull %s",
+                                    exc, config.chat_model)
+                    time.sleep(10)
+            log.error("language model %s did not load", config.chat_model)
         threading.Thread(target=warm_up, name="llm-warm-up", daemon=True).start()
     server = JobServer((config.host, config.port), typewriter)
     threading.Thread(target=server.serve_forever, name="job-server", daemon=True).start()

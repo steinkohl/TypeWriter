@@ -424,6 +424,33 @@ class ChatTest(unittest.TestCase):
             worker.join(5)
 
 
+class SlowLLM(FakeLLM):
+    def chat(self, messages):
+        threading.Event().wait(1.6)  # thinking
+        yield from super().chat(messages)
+
+
+class WiggleTest(unittest.TestCase):
+    def test_carriage_moves_while_thinking(self):
+        fake = FakeMega()
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
+                               chat_start_on=True, morse_on_connect=""), fake, llm=SlowLLM())
+        worker = threading.Thread(target=tw.run, daemon=True)
+        worker.start()
+        try:
+            for _ in range(300):
+                if fake.text.endswith("Ja\n\n"):
+                    break
+                threading.Event().wait(0.02)
+            thinking, _, answer = fake.text.partition("Früher")
+            self.assertGreater(thinking.count("\b"), 0)
+            self.assertEqual(thinking.count(" ") - 4, thinking.count("\b"))  # 4 = indent
+            self.assertTrue(thinking.endswith("\b    "))
+        finally:
+            tw.stop()
+            worker.join(5)
+
+
 def chat_module():
     from typewriter import chat
     return chat

@@ -9,7 +9,13 @@ if ! command -v ollama >/dev/null 2>&1; then
 fi
 systemctl enable --now ollama >/dev/null 2>&1 || true
 ollama pull "$MODEL"
+
+# switch the conversation mode on (typewriterd starts with the Pi)
+CONF=/etc/default/typewriterd
+if [ -e "$CONF" ] && ! grep -q -- "--chat" "$CONF"; then
+	sed -i "s/^TYPEWRITERD_OPTS=\"\(.*\)\"/TYPEWRITERD_OPTS=\"\1 --chat --chat-model $MODEL\"/" "$CONF"
+	echo "Added --chat --chat-model $MODEL to $CONF"
+fi
+systemctl restart typewriterd 2>/dev/null || true
 echo
-echo "Model $MODEL is ready. Switch the conversation mode on in /etc/default/typewriterd:"
-echo "  TYPEWRITERD_OPTS=\"--chat --chat-model $MODEL\""
-echo "then: sudo systemctl restart typewriterd"
+echo "Model $MODEL is ready. Code + Space on the typewriter starts a conversation."

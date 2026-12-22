@@ -227,15 +227,17 @@ entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 cd pi && sudo ./install-llm.sh            # Ollama + gemma3:4b (about 3.3 GB)
 ```
 
-Then add `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd` and
-restart the service (`sudo systemctl restart typewriterd`).
+The script also adds `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd`.
+typewriterd and Ollama start with the Pi; typewriterd loads the model in the
+background (it waits for Ollama if needed), after that Code + Space works.
 
 - **Code + Space** switches the conversation mode on (the typewriter greets
   you) and off (it says goodbye). `--chat-key` picks another key; choose one
   that has no Code function on the machine. `--chat-start-on` starts in it.
 - Type a line and press **Return**: the line goes to the model, the answer is
-  typed below it, indented. The keyboard is locked while it types; **Code**
-  interrupts it.
+  typed below it, indented. While the model is thinking the carriage moves a
+  few steps back and forth (`--chat-wiggle`, 0 = keep still). The keyboard is
+  locked meanwhile; **Code** interrupts it.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
   your own. It also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
