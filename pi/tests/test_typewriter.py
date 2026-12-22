@@ -447,7 +447,7 @@ class WiggleTest(unittest.TestCase):
                 if fake.text.endswith("Ja\n\n"):
                     break
                 threading.Event().wait(0.02)
-            thinking, _, answer = fake.text.split("coffee.")[-1].partition("Früher")
+            thinking, _, answer = fake.text.split("Kaffee.")[-1].partition("Früher")
             self.assertGreater(thinking.count("\b"), 0)
             self.assertEqual(thinking.count(" ") - 4, thinking.count("\b"))  # 4 = indent
             self.assertTrue(thinking.endswith("\b    "))
@@ -488,13 +488,13 @@ class ModelLoadingTest(unittest.TestCase):
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
             self.assertTrue(fake.text.startswith(
-                "\nMoment, I must first warm me up. This takes some minutes, go make coffee."
+                "\nMoment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
                 "\n\n    Hi.\n\n"), fake.text)
             tw._set_chat(False)
             tw._set_chat(True)
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)  # stays loaded
-            self.assertEqual(fake.text.count("warm me up"), 1)
+            self.assertEqual(fake.text.count("warm werden"), 1)
         finally:
             tw._stop.set()
             worker.join(5)

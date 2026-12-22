@@ -302,10 +302,10 @@ def default_persona() -> str:
 
 
 GREETING = ("[Someone has just switched on the conversation mode and is now sitting at "
-            "your keyboard. Greet them in one or two sentences.]")
+            "your keyboard. Greet them in German, in one or two sentences.]")
 FAREWELL = ("[The conversation mode is being switched off; in a moment you are an "
-            "ordinary typewriter again. Say goodbye in one sentence, in "
-            "English.]")
+            "ordinary typewriter again. Say goodbye in one sentence, in the language of "
+            "the conversation so far, German if there was none.]")
 
 
 class Conversation:
