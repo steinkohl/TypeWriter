@@ -8,8 +8,12 @@ import sys
 
 
 def send(data: bytes, host: str = "localhost", port: int = 9100) -> None:
-    with socket.create_connection((host, port), timeout=10) as sock:
-        sock.sendall(data)
+    try:
+        with socket.create_connection((host, port), timeout=10) as sock:
+            sock.sendall(data)
+    except OSError as exc:
+        sys.exit(f"cannot reach typewriterd on {host}:{port} ({exc}). Is it running?\n"
+                 "  systemctl status typewriterd\n  journalctl -u typewriterd -n 30")
 
 
 def main(argv=None) -> None:
