@@ -4,7 +4,7 @@
  * The LED line (row connector pin 5) is routed through the Mega instead of
  * being wired straight through:
  *
- *   mainboard R5 -> D38 (input, 10k pull-down to GND)
+ *   mainboard R5 -> D3 (input)
  *   D45 -> keyboard LED pin, D44 (held low) -> keyboard GND pin
  *
  * D45 has no series resistor, so the LED is lit through the internal

@@ -169,13 +169,13 @@ static void cmdTap(const char *p)
 	Serial.println(F("ok"));
 }
 
-/* all pins of the harness, plus D13/D38 to catch wires on unused pins */
+/* all pins of the harness (D3: mainboard R5), plus D13/D38 to catch wires on unused pins */
 static const uint8_t TEST_PINS[] = {
 	53, 52, 51, 50, 10, 11, 12, 2, 15, 14,	/* mainboard columns */
 	22, 23, 24, 25, 26, 27, 28, 29,		/* mainboard rows */
 	30, 31, 32, 33, 39, 34, 35, 36, 37,	/* keyboard columns */
 	40, 41, 42, 43, 46, 47, 48, 49,		/* keyboard rows */
-	44, 45, 13, 38,
+	44, 45, 3, 13, 38,
 };
 #define NUM_TEST_PINS (sizeof(TEST_PINS) / sizeof(TEST_PINS[0]))
 

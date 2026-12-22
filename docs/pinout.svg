@@ -57,9 +57,9 @@
 <circle cx="340" cy="418" r="11" fill="#1E9E8F" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="423" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D37</text>
 <text x="418" y="423" font-size="14" text-anchor="start" fill="#3A7BD5">Keyboard L9</text>
-<circle cx="300" cy="452" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
+<circle cx="300" cy="452" r="11" fill="#C9C9C9" stroke="#FFF" stroke-width="2"/>
 <text x="268" y="457" font-size="14" font-weight="bold" text-anchor="end" fill="#222">D38</text>
-<text x="222" y="457" font-size="14" text-anchor="end" fill="#8E5BC9">Mainboard R5 + 10k to GND</text>
+<text x="222" y="457" font-size="14" text-anchor="end" fill="#999">unused</text>
 <circle cx="340" cy="452" r="11" fill="#8E5BC9" stroke="#FFF" stroke-width="2"/>
 <text x="372" y="457" font-size="14" font-weight="bold" text-anchor="start" fill="#222">D39</text>
 <text x="418" y="457" font-size="14" text-anchor="start" fill="#3A7BD5">330 Ω → Keyboard L4</text>
@@ -136,7 +136,7 @@
 <circle cx="544" cy="836" r="11" fill="#E8833A" stroke="#FFF" stroke-width="2"/>
 <text x="544" y="878" font-size="14" font-weight="bold" text-anchor="middle" fill="#222">D15</text>
 <text x="544" y="896" font-size="13" text-anchor="middle" fill="#E8833A">MB L8</text>
-<text x="60" y="922" font-size="13" fill="#555">D10–D12 = Mainboard L4–L6 (L6 optional), D2 = Mainboard L7, D15 / D14 = L8 / L9. D13 (LED) unused, D0/D1 free.</text>
+<text x="60" y="922" font-size="13" fill="#555">D10–D12 = Mainboard L4–L6 (L6 optional), D2 = Mainboard L7, D3 = Mainboard R5 (caps LED), D15 / D14 = L8 / L9. D13 (LED), D38 unused, D0/D1 free.</text>
 <text x="950" y="118" font-size="16" font-weight="bold" text-anchor="middle" fill="#222">Connectors → Mega pin</text>
 <text x="760" y="144" font-size="14" font-weight="bold" fill="#222">Mainboard L (columns)</text>
 <rect x="760" y="158" width="30" height="26" rx="4" fill="#E8833A"/>
@@ -187,7 +187,7 @@
 <text x="1010" y="312" font-size="14" fill="#222">GND</text>
 <rect x="970" y="328" width="30" height="26" rx="4" fill="#8E5BC9"/>
 <text x="985" y="346" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">5</text>
-<text x="1010" y="346" font-size="14" fill="#222">D38 (+10k→GND)</text>
+<text x="1010" y="346" font-size="14" fill="#222">D3</text>
 <rect x="970" y="362" width="30" height="26" rx="4" fill="#C8414B"/>
 <text x="985" y="380" font-size="14" font-weight="bold" text-anchor="middle" fill="#FFF">6</text>
 <text x="1010" y="380" font-size="14" fill="#222">D26</text>

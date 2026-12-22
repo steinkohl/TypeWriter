@@ -13,7 +13,7 @@ Mega is connected to the two keyboard connectors of the mainboard.
  │ right conn.   ├──────────────►│ D40..D49        ├────────────►│ right connector  │
  │               │               │        D22..D29 │             │                  │
  │   pin 4 (GND) ├───────────────┤ D44         GND ├─────────────┤ pin 4 (GND)      │
- │   pin 5 (LED) │◄──────────────┤ D45         D38 │◄────────────┤ pin 5 (caps LED) │
+ │   pin 5 (LED) │◄──────────────┤ D45          D3 │◄────────────┤ pin 5 (caps LED) │
  └───────────────┘               └────────┬────────┘             └──────────────────┘
                                           │ USB
                                   ┌───────┴────────┐
@@ -38,7 +38,7 @@ Mega is connected to the two keyboard connectors of the mainboard.
 | right (rows) | 0, 1, 2, 3 | D22, D23, D24, D25 | PA0 … PA3 |
 | right (rows) | 6, 7, 8, 9 | D26, D27, D28, D29 | PA4 … PA7 |
 | right | 4 (GND) | GND | – |
-| right | 5 (caps lock LED) | D38, plus 10 kΩ from D38 to GND | PD7 |
+| right | 5 (caps lock LED) | D3 | PE5 |
 
 ## Keyboard side
 
@@ -72,18 +72,16 @@ Consequences of this wiring:
 - **Pin 4** of the mainboard's right connector (ground) goes to the Mega's
   GND.
 - **Pin 5** (caps lock LED) goes through the Mega so the Pi can control the
-  LED (e.g. to blink Morse code). The Mega reads the mainboard's level on D38
+  LED (e.g. to blink Morse code). The Mega reads the mainboard's level on D3
   and normally just copies it to the keyboard's LED pin (D45), so caps lock
   looks as before.
-  - The **10 kΩ pull-down** on D38 keeps the input defined if the mainboard
-    only drives the line while the LED is lit.
   - Measure R5 with caps lock on and off. The firmware assumes HIGH = LED on;
     if it is the other way round, add `-DCAPS_LED_ON_LEVEL=LOW` to
     `build_flags` in `firmware/platformio.ini`.
 - The pins are tied to fixed ports (the firmware reads/writes whole ports so
   it reacts fast enough to the typewriter's strobes, which can be as short as ~100 µs). To use other
   pins, adapt the port accesses in `firmware/lib/TypewriterBridge/src/`
-  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D38, D44,
+  (`TypewriterPort.cpp`, `KeyboardScanner.cpp`). The LED pins (D3, D44,
   D45) are set in `CapsLed.cpp`.
 - The mainboard columns need pin change or external interrupts, so only
   certain pins work for them. Port B (D10–D12, D50–D53), D14/D15 and D2

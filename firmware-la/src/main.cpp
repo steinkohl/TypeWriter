@@ -8,7 +8,7 @@
  *   8..14   mainboard columns L0..L6                 (D53..D50, D10..D12, PINB)
  *   15      mainboard column L7                      (D2, PE4)
  *   16, 17  mainboard columns L8, L9                 (D15, D14, PINJ)
- *   18      D38 (mainboard R5 / caps LED, if wired)
+ *   18      D3 (mainboard R5 / caps LED)
  *   19..31  always 0
  *
  * All pins are inputs; nothing is driven. The typewriter only pulls its
@@ -50,7 +50,7 @@ static inline void sample(uint8_t *p)
 {
 	uint8_t b0 = PINA;
 	uint8_t b1 = (PINB & 0x7F) | ((PINE & _BV(PE4)) ? 0x80 : 0);
-	uint8_t b2 = (PINJ & 0x03) | ((PIND & _BV(PD7)) ? 0x04 : 0);
+	uint8_t b2 = (PINJ & 0x03) | ((PINE & _BV(PE5)) ? 0x04 : 0);
 	p[0] = b0;
 	p[1] = b1;
 	p[2] = b2;
@@ -266,8 +266,8 @@ void setup()
 	PORTE &= ~_BV(PE4);
 	PORTJ &= ~0x03;
 #endif
-	DDRD &= ~_BV(PD7);
-	PORTD &= ~_BV(PD7);
+	DDRE &= ~_BV(PE5);
+	PORTE &= ~_BV(PE5);
 	Serial.begin(115200);
 }
 

@@ -12,7 +12,7 @@ Nothing is driven: every pin is an input.
 | 8 … 14 | L0 … L6 | D53, D52, D51, D50, D10, D11, D12 |
 | 15 | L7 | D2 |
 | 16, 17 | L8, L9 | D15, D14 |
-| 18 | R5 (only if wired to D38) | D38 |
+| 18 | R5 (caps LED) | D3 |
 | 19 … 23 | always 0 | – |
 
 - Up to 2300 samples, up to 250 kHz. At 100 kHz that is 23 ms: one whole

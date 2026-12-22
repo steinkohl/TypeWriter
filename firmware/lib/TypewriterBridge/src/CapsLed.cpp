@@ -1,7 +1,7 @@
 #include "CapsLed.h"
 
 
-#define PIN_FROM_MAINBOARD 38
+#define PIN_FROM_MAINBOARD 3	/* D3, PE5 */
 #define PIN_LED 45				/* keyboard connector: LED pin */
 #define PIN_LED_GND 44			/* keyboard connector: GND pin, held low */
 #define CAPS_DEBOUNCE_MS 20		/* report only levels stable this long */

@@ -47,6 +47,7 @@ PIN_NAMES.setdefault(44, "Keyboard R4 (GND)")
 PIN_NAMES.setdefault(45, "Keyboard R5 (LED)")
 PIN_NAMES.setdefault(13, "unused")
 PIN_NAMES.setdefault(38, "unused")
+PIN_NAMES.setdefault(3, "Mainboard R5 (caps LED)")
 
 
 def analyze_bridges(lines: list[str]) -> tuple[list[str], list[str]]:
@@ -509,7 +510,7 @@ class Tester:
         self.drain()
         event = self.wait_event("C", 20)
         if event is None:
-            problems.append("No caps lock change seen on D38: mainboard R5 must be wired to D38 "
+            problems.append("No caps lock change seen on D3: mainboard R5 must be wired to D3 "
                             "(the typewriter's caps lock LED signal)")
         else:
             lit = self.ask("   Does the LED show caps lock now?")
