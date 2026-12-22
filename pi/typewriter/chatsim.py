@@ -64,8 +64,7 @@ class Simulator:
         self.last = question
         started = time.monotonic()
         first = None
-        pieces = chat.printable_stream(conv.reply(question, rant), self.config.width,
-                                       self.config.chat_indent)
+        pieces = chat.answer(conv, question, self.config.width, self.config.chat_indent, rant)
         try:
             for text in pieces:
                 if first is None:

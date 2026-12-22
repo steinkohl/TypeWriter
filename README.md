@@ -216,6 +216,25 @@ typewriterd's `--width` (default 70) are wrapped by the daemon: for 12/15 cpi
 or A3 start it with a larger `--width` (in `/etc/default/typewriterd`). A3 is
 laid out portrait (297 mm wide); check that the carriage takes it.
 
+## Pictures made of type
+
+`typewriter-art` turns pictures into type. It compares every bit of the
+picture with the shapes of the characters on the daisy wheel, so edges become
+edges. Without `--print` it only shows the result:
+
+```bash
+typewriter-art --list                                  # 40C3 motifs
+typewriter-art rocket --print
+typewriter-art logo --width 60 --fill MODELCITIZENS    # black areas spell a text
+typewriter-art photo.png --width 70                    # any image, best with strong contrast
+typewriter-art --text C3SPACE --print                  # big letters
+```
+
+`--pitch 12` keeps the proportions if the typewriter is set to 12 characters
+per inch. The motifs come from the 40C3 style guide (CC0 1.0); the satellite
+is our own. In conversation mode "Male mir eine Rakete" or "Draw a cat" types
+the motif, and the language model comments on it.
+
 ## Talking to the typewriter (local LLM)
 
 With `--chat` the typewriter gets a personality: an old, stubborn machine that

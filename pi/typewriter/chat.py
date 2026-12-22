@@ -25,7 +25,7 @@ import urllib.request
 from importlib import resources
 from typing import Callable, Iterable, Iterator
 
-from . import keymap
+from . import art, keymap
 from .knowledge import Knowledge
 
 log = logging.getLogger("typewriter.chat")
@@ -387,9 +387,11 @@ class Conversation:
         while self.messages and self.messages.pop()["role"] != "user":
             pass
 
-    def reply(self, user_text: str, rant: bool | None = None) -> Iterator[str]:
+    def reply(self, user_text: str, rant: bool | None = None,
+              direction: str = "") -> Iterator[str]:
         """Stream the answer to ``user_text``; it joins the history once done.
-        ``rant`` forces an outburst (True) or prevents it (False)."""
+        ``rant`` forces an outburst (True) or prevents it (False);
+        ``direction`` is a stage direction for this answer only."""
         self.messages.append({"role": "user", "content": user_text})
         self.messages = self.messages[-self.history:]
         while self.messages and self.messages[0]["role"] != "user":
@@ -398,8 +400,10 @@ class Conversation:
         self.ranting = self._roll_rant(user_text) if rant is None else rant
         if self.ranting:
             log.info("outburst")
+            direction = RANT
+        if direction:
             messages = messages[:-1] + [
-                {"role": "user", "content": messages[-1]["content"] + "\n\n" + RANT}]
+                {"role": "user", "content": messages[-1]["content"] + "\n\n" + direction}]
         answer = []
         started = time.monotonic()
         first = None
@@ -442,3 +446,35 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
     out = wrapper.feed(sanitize(pending, line_start)) + wrapper.finish()
     if out:
         yield out
+
+
+# Small models cannot draw: the pictures come from art.py, they only comment.
+_DRAWN = ("[Stage direction: you have just typed the picture above yourself, letter by letter: "
+          "{title}. Do not draw anything now. Comment on your work in one or two sentences, "
+          "like an unappreciated artist, in the language of the visitor.]")
+_NOT_DRAWN = ("[Stage direction: you can only draw these pictures: {titles}. If the visitor asked "
+              "for a picture, do not draw anything; decline with a joke and offer two or three of "
+              "these that come close, in the language of the visitor.]")
+
+
+def answer(conv: Conversation, question: str, width: int, indent: int,
+           rant: bool | None = None) -> Iterator[str]:
+    """Everything to type for ``question``: a picture if one was asked for,
+    then what the model says."""
+    direction = ""
+    if question not in (GREETING, FAREWELL) and art.wants_picture(question):
+        name = art.requested(question)
+        try:
+            if name:
+                picture = art.motif(name, min(art.MOTIFS[name].width, width - indent))
+                log.info("picture: %s", name)
+                yield "".join((" " * indent + line).rstrip() + "\n"
+                              for line in picture.split("\n")) + "\n"
+                direction = _DRAWN.format(title=art.MOTIFS[name].title)
+            else:
+                direction = _NOT_DRAWN.format(
+                    titles=", ".join(m.title for m in art.MOTIFS.values()))
+        except (ImportError, OSError) as exc:  # no Pillow: let the model try
+            log.warning("cannot draw: %s", exc)
+    yield from printable_stream(
+        conv.reply(question, False if direction else rant, direction), width, indent)

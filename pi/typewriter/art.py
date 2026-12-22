@@ -1,0 +1,258 @@
+"""Pictures made of type: images, 40C3 motifs and big lettering.
+
+    typewriter-art rocket                    # show it in the terminal
+    typewriter-art rocket --print            # type it
+    typewriter-art logo --width 60 --fill MODELCITIZENS --print
+    typewriter-art photo.png --width 70      # any image file
+    typewriter-art --text C3SPACE            # big letters
+
+Every cell of the picture is compared with the shapes of the characters on
+the daisy wheel (motifs/glyphs.txt: how much ink a character puts where), so
+edges come out as edges, not just as light and dark.
+
+The motifs are from the 40C3 style guide (CC0 1.0, events.ccc.de/congress/
+2026/infos/styleguide); the satellite is our own.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
+
+from . import cli
+
+CELL_W, CELL_H = 6, 10  # grid in which shapes are compared
+GAIN = 2.4  # the blackest characters cover about 40 % of their cell: count that as black
+LINES_PER_INCH = 6
+
+
+@dataclass(frozen=True)
+class Motif:
+    title: str
+    words: str  # what people may call it (regular expression)
+    width: int  # characters, a good small size
+
+
+MOTIFS: dict[str, Motif] = {
+    "logo": Motif("das Logo des 40C3", r"logo|40c3|würfel|cube", 36),
+    "rocket": Motif("eine Rakete", r"rakete\w*|rocket\w*|raumschiff\w*|spaceship\w*", 26),
+    "satellite": Motif("ein Satellit", r"satellit\w*|satellite\w*|cubesat\w*|beesat\S*|sonde|probe", 44),
+    "star": Motif("ein Stern", r"sterne?|stars?", 28),
+    "cat": Motif("eine sitzende Katze", r"kater", 34),
+    "kitty": Motif("ein Katzenkopf", r"katzen?\w*|kätzchen|cats?|kitty|kitten", 40),
+    "maneki": Motif("eine Winkekatze", r"winkekatze\w*|glückskatze\w*|maneki\S*|lucky cat", 40),
+    "unicorn": Motif("ein Pferdekopf", r"pferd\w*|horse|zebra", 44),
+    "mona": Motif("Mona, das Einhorn", r"mona|einhorn\w*|unicorns?", 44),
+    "bep": Motif("bep, der Erzfeind von bip", r"bep", 34),
+    "bip": Motif("bip, das Platinenwesen", r"bip|platine\w*|circuit", 48),
+    "adam": Motif("Adam, das Dreieck", r"adam|dreieck|triangle", 40),
+    "barbara": Motif("Barbara, der Kreis", r"barbara|kreis|circle", 40),
+    "heart": Motif("ein Herz", r"herz\w*|hearts?", 26),
+    "phone": Motif("ein Telefon", r"telefon\w*|(?:tele)?phone", 44),
+    "mate": Motif("eine Flasche Mate", r"mate|flasche|bottle|getränk", 14),
+    "tv": Motif("ein Fernseher", r"fernseher|tv|television", 36),
+    "shark": Motif("ein Hai", r"hai|haifisch|shark", 38),
+    "skull": Motif("ein Posthorn mit Totenkopf", r"totenkopf|schädel|skull|posthorn|pirat\w*", 44),
+    "person": Motif("ein Pixelmännchen", r"männchen|mensch|person|human", 22),
+    "glasses": Motif("eine Schutzbrille", r"\w*brille|goggles|glasses", 54),
+    "robot": Motif("ein Roboter", r"roboter\w*|robots?", 20),
+}
+
+_DRAW = re.compile(
+    r"^\s*(?:bitte\s+)?mal\b|\b(?:male|malen|malst|zeichne\w*|draw|paint|sketch|ascii\S*|bild|"
+    r"picture)\b", re.IGNORECASE)
+
+
+def wants_picture(text: str) -> bool:
+    return bool(_DRAW.search(text))
+
+
+def requested(text: str) -> str | None:
+    """The motif somebody asks for: "Male mir eine Rakete" -> "rocket"."""
+    if not wants_picture(text):
+        return None
+    for name in sorted(MOTIFS, key=lambda n: n != "maneki"):  # before the plain cat
+        if re.search(rf"\b(?:{MOTIFS[name].words})\b", text, re.IGNORECASE):
+            return name
+    return None
+
+
+# --- pictures ---------------------------------------------------------------
+def _blur(cell) -> list[float]:
+    """Soften a cell a little: a line that is slightly off still counts."""
+    out = []
+    for y in range(CELL_H):
+        for x in range(CELL_W):
+            total = weight = 0.0
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    k = (2 - abs(dx)) * (2 - abs(dy))
+                    weight += k
+                    if 0 <= x + dx < CELL_W and 0 <= y + dy < CELL_H:
+                        total += k * cell[(y + dy) * CELL_W + x + dx]
+            out.append(total / weight)
+    return out
+
+
+def _load_glyphs() -> dict[str, list[float]]:
+    text = resources.files("typewriter").joinpath("motifs/glyphs.txt").read_text("utf-8")
+    return {line[0]: [min(1.0, GAIN * v) for v in _blur([int(h, 16) / 15 for h in line[2:]])]
+            for line in text.splitlines()}
+
+
+_glyphs: dict[str, list[float]] = {}
+
+
+def convert(image, width: int, pitch: int = 10, fill: str = "", invert: bool = False) -> str:
+    """A Pillow image as text. ``fill``: black areas spell out this text."""
+    from PIL import Image, ImageOps
+
+    if not _glyphs:
+        _glyphs.update(_load_glyphs())
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        image = image.convert("RGBA")
+        paper = Image.new("RGBA", image.size, "white")
+        image = Image.alpha_composite(paper, image)
+    image = ImageOps.exif_transpose(image).convert("L")
+    if invert:
+        image = ImageOps.invert(image)
+    rows = max(1, round(width * image.height / image.width * LINES_PER_INCH / pitch))
+    image = image.resize((width * CELL_W, rows * CELL_H), Image.Resampling.BOX)
+    pixels = image.load()
+    best: dict[tuple, str] = {}
+    lines, filled = [], 0
+    for row in range(rows):
+        line = ""
+        for col in range(width):
+            cell = tuple(round((255 - pixels[col * CELL_W + x, row * CELL_H + y]) / 64)
+                         for y in range(CELL_H) for x in range(CELL_W))
+            if fill and sum(cell) >= 0.93 * 4 * len(cell):
+                line += fill[filled % len(fill)]
+                filled += 1
+                continue
+            if cell not in best:
+                target = _blur([v / 4 for v in cell])
+                best[cell] = min(_glyphs, key=lambda c: sum(
+                    (a - b) ** 2 for a, b in zip(target, _glyphs[c])))
+            line += best[cell]
+        lines.append(line.rstrip())
+    while lines and not lines[0]:
+        lines.pop(0)
+    return "\n".join(lines).rstrip("\n")
+
+
+def motif(name: str, width: int = 0, **options) -> str:
+    from PIL import Image
+
+    with resources.files("typewriter").joinpath(f"motifs/{name}.png").open("rb") as f:
+        return convert(Image.open(f), width or MOTIFS[name].width, **options)
+
+
+# --- big letters ------------------------------------------------------------
+_FONT = {  # 5 x 7, one number per row
+    "A": "14 17 17 31 17 17 17", "B": "30 17 17 30 17 17 30", "C": "14 17 16 16 16 17 14",
+    "D": "30 17 17 17 17 17 30", "E": "31 16 16 30 16 16 31", "F": "31 16 16 30 16 16 16",
+    "G": "14 17 16 23 17 17 14", "H": "17 17 17 31 17 17 17", "I": "14 4 4 4 4 4 14",
+    "J": "7 2 2 2 2 18 12", "K": "17 18 20 24 20 18 17", "L": "16 16 16 16 16 16 31",
+    "M": "17 27 21 21 17 17 17", "N": "17 25 25 21 19 19 17", "O": "14 17 17 17 17 17 14",
+    "P": "30 17 17 30 16 16 16", "Q": "14 17 17 17 21 18 13", "R": "30 17 17 30 20 18 17",
+    "S": "15 16 16 14 1 1 30", "T": "31 4 4 4 4 4 4", "U": "17 17 17 17 17 17 14",
+    "V": "17 17 17 17 17 10 4", "W": "17 17 17 21 21 27 17", "X": "17 17 10 4 10 17 17",
+    "Y": "17 17 10 4 4 4 4", "Z": "31 1 2 4 8 16 31", "0": "14 17 19 21 25 17 14",
+    "1": "4 12 4 4 4 4 14", "2": "14 17 1 2 4 8 31", "3": "30 1 1 14 1 1 30",
+    "4": "2 6 10 18 31 2 2", "5": "31 16 30 1 1 17 14", "6": "6 8 16 30 17 17 14",
+    "7": "31 1 2 4 8 8 8", "8": "14 17 17 14 17 17 14", "9": "14 17 17 15 1 2 12",
+    "Ä": "17 0 14 17 31 17 17", "Ö": "17 0 14 17 17 17 14", "Ü": "17 0 17 17 17 17 14",
+    " ": "0 0 0 0 0 0 0", ".": "0 0 0 0 0 12 12", ",": "0 0 0 0 12 4 8", "!": "4 4 4 4 4 0 4",
+    "?": "14 17 1 2 4 0 4", "-": "0 0 0 31 0 0 0", "_": "0 0 0 0 0 0 31", "+": "0 4 4 31 4 4 0",
+    "/": "1 1 2 4 8 16 16", ":": "0 12 12 0 12 12 0", "#": "10 10 31 10 31 10 10",
+}
+
+
+def banner(text: str, width: int = 70, fill: str = "") -> str:
+    """Big letters, made of the text itself unless ``fill`` is given."""
+    text = text.upper().replace("ß", "SS").replace("ẞ", "SS")
+    fill = (fill or text).replace(" ", "") or "#"
+    out: list[str] = []
+    for word_line in _wrap(text.split(), width):
+        glyphs = [[int(n) for n in _FONT.get(c, _FONT["?"]).split()] for c in word_line]
+        wide = 2 if len(glyphs) * 12 - 2 <= width else 1
+        if out:
+            out.append("")
+        for row in range(7):
+            dots = "0".join(format(g[row], "05b") for g in glyphs)
+            line, n = "", row
+            for dot in dots:
+                for _ in range(wide):
+                    line += fill[n % len(fill)] if dot == "1" else " "
+                    n += dot == "1"
+            out.append(line.rstrip())
+    return "\n".join(out)
+
+
+def _wrap(words: list[str], width: int) -> list[str]:
+    """Lines of whole words; one letter takes at least 6 columns."""
+    most = max(1, (width + 1) // 6)
+    lines: list[str] = []
+    for word in words:
+        if lines and len(lines[-1]) + 1 + len(word) <= most:
+            lines[-1] += " " + word
+        else:
+            while len(word) > most:
+                lines.append(word[:most])
+                word = word[most:]
+            lines.append(word)
+    return lines
+
+
+# --- command line -----------------------------------------------------------
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description="Pictures made of type for the typewriter")
+    p.add_argument("picture", nargs="?", help="a motif (see --list) or an image file")
+    p.add_argument("--text", help="big letters instead of a picture")
+    p.add_argument("--list", action="store_true", help="list the motifs")
+    p.add_argument("--width", type=int, default=0, help="characters per line")
+    p.add_argument("--indent", type=int, default=0, help="spaces before every line")
+    p.add_argument("--pitch", type=int, default=10, choices=(10, 12, 15),
+                   help="characters per inch set on the typewriter (%(default)s)")
+    p.add_argument("--fill", default="", help="text that fills the black areas")
+    p.add_argument("--invert", action="store_true", help="swap black and white")
+    p.add_argument("--print", action="store_true", dest="to_typewriter",
+                   help="type it (default: only show it here)")
+    p.add_argument("--host", default="localhost", help="host running typewriterd (%(default)s)")
+    p.add_argument("--port", type=int, default=9100)
+    a = p.parse_args(argv)
+    if a.list:
+        for name, m in MOTIFS.items():
+            print(f"{name:10} {m.title}")
+        return
+    if a.width < 0:
+        p.error("--width must be positive")
+    fill = "".join(a.fill.split())
+    if a.text:
+        text = banner(a.text, a.width or 70, fill)
+    elif a.picture in MOTIFS:
+        text = motif(a.picture, a.width, pitch=a.pitch, fill=fill, invert=a.invert)
+    elif a.picture and Path(a.picture).is_file():
+        from PIL import Image
+
+        with Image.open(a.picture) as image:
+            text = convert(image, a.width or 60, a.pitch, fill, a.invert)
+    elif a.picture:
+        p.error(f"no such motif or file: {a.picture} (see --list)")
+    else:
+        p.error("name a motif, an image file or --text")
+    text = "\n".join((" " * a.indent + line).rstrip() for line in text.split("\n")) + "\n"
+    if a.to_typewriter:
+        cli.send(text.encode("utf-8"), a.host, a.port)
+        print(f"sent {len(text.splitlines())} lines, {len(text)} characters")
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    main()

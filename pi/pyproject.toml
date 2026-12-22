@@ -7,17 +7,18 @@ name = "typewriter"
 version = "1.0.0"
 description = "Use a Panasonic KX-R191 typewriter as a printer (Raspberry Pi side)"
 requires-python = ">=3.9"
-dependencies = ["pyserial>=3.4"]
+dependencies = ["pyserial>=3.4", "pillow>=9.1"]
 
 [project.scripts]
 typewriterd = "typewriter.daemon:main"
 typewriter-print = "typewriter.cli:main"
 typewriter-test = "typewriter.wiringtest:main"
 typewriter-testpage = "typewriter.testpage:main"
+typewriter-art = "typewriter.art:main"
 typewriter-chat = "typewriter.chatsim:main"
 
 [tool.setuptools]
 packages = ["typewriter"]
 
 [tool.setuptools.package-data]
-typewriter = ["persona.txt"]
+typewriter = ["persona.txt", "motifs/*"]

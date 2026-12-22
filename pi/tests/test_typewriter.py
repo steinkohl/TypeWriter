@@ -558,6 +558,56 @@ class KnowledgeTest(unittest.TestCase):
         self.assertNotIn("Zucker", str(conv.messages))
 
 
+class ArtTest(unittest.TestCase):
+    def setUp(self):
+        from typewriter import art
+        self.art = art
+
+    def test_motifs_are_printable_and_fit(self):
+        for name, m in self.art.MOTIFS.items():
+            lines = self.art.motif(name).split("\n")
+            self.assertLessEqual(max(map(len, lines)), m.width, name)
+            self.assertGreater(len(lines), 8, name)
+            self.assertLessEqual(len(lines), 35, name)
+            self.assertTrue(all(keymap.taps_for_char(c) for line in lines for c in line), name)
+
+    def test_shapes_and_fill(self):
+        from PIL import Image, ImageDraw
+        image = Image.new("L", (100, 100), 255)
+        ImageDraw.Draw(image).rectangle((0, 0, 49, 99), fill=0)
+        lines = self.art.convert(image, 10, fill="AB").split("\n")
+        self.assertEqual(lines, ["ABABA", "BABAB"] * 3)
+        self.assertEqual(self.art.convert(image, 10, invert=True).split("\n")[0][:5], "     ")
+
+    def test_banner(self):
+        lines = self.art.banner("40C3").split("\n")
+        self.assertEqual(len(lines), 7)
+        self.assertEqual(set("".join(lines)), set("40C3 "))
+        self.assertLessEqual(max(map(len, self.art.banner("Model Citizens " * 3).split("\n"))), 70)
+
+    def test_requests(self):
+        for text, name in {
+            "Male mir bitte eine Rakete": "rocket", "mal eine katze": "kitty",
+            "Kannst du mir das 40C3 Logo zeichnen?": "logo", "Draw me a satellite!": "satellite",
+            "Zeichne eine Winkekatze": "maneki", "Male einen Elefanten": None,
+            "Erzähl mal von der Rakete": None, "Was ist ein Satellit?": None,
+        }.items():
+            self.assertEqual(self.art.requested(text), name, text)
+
+    def test_picture_in_the_conversation(self):
+        from typewriter import chat
+        llm = FakeLLM("Kunst.")
+        conv = chat.Conversation(llm, "P")
+        out = "".join(chat.answer(conv, "Male eine Rakete", 70, 4))
+        self.assertIn("§§§", out)
+        self.assertTrue(out.endswith("\n\n    Kunst."), out[-30:])
+        self.assertIn("eine Rakete", llm.calls[0][-1]["content"].split("Stage direction")[1])
+        self.assertEqual(conv.messages[0]["content"], "Male eine Rakete")
+        out = "".join(chat.answer(conv, "Male einen Elefanten", 70, 4))
+        self.assertEqual(out, "    Kunst.")
+        self.assertIn("only draw these", llm.calls[1][-1]["content"])
+
+
 class RantTest(unittest.TestCase):
     def ask(self, conv, text, **kw):
         list(conv.reply(text, **kw))

@@ -294,7 +294,7 @@ class Typewriter:
             prompt, before = turn.text, ""
         cfg = self.config
         try:
-            pieces = chat.printable_stream(conv.reply(prompt), cfg.width, cfg.chat_indent)
+            pieces = chat.answer(conv, prompt, cfg.width, cfg.chat_indent)
             self._type_stream(pieces, before=before, after="\n\n")
         except (OSError, RuntimeError, ValueError) as exc:  # LLM not reachable etc.
             log.error("no answer from the language model: %s", exc)
