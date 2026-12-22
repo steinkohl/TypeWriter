@@ -108,8 +108,6 @@ class FakeMega:
             self._say(f"scan ms=500 rows={'z' if arg == '500 z' else 'driven'} {counts} multi=0 overlap_us=0 low_us=196-204 gap_us=8 "
                       + " ".join(f"u{c}=196-204" for c in range(10)) + f" rows_driven=0 porta=0 isr=0 order={order}")
             self._say("ok")
-        elif cmd == "D":
-            self._say("ok")
         elif cmd == "W":
             for finding in self.wiring_findings:
                 self._say(finding)
@@ -118,7 +116,7 @@ class FakeMega:
             self._say("ok")
         elif cmd == "?":
             self._say(
-                f"status fw=12 passthrough={int(self.passthrough)} "
+                f"status fw=13 passthrough={int(self.passthrough)} "
                 f"scans={self.hold_scans} busy=0 led={self.led} morse=0 caps=0"
             )
             self._say("ok")

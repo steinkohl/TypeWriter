@@ -3,9 +3,8 @@
  * keyboard.
  *
  * Whenever the typewriter strobes a column low, the rows of all "pressed"
- * keys of that column are driven low, all other rows are driven high (like
- * the original build; a released row must rise before the typewriter looks
- * at the next column).
+ * keys of that column are pulled low; all other rows are left open (inputs
+ * without pull-up), like the contacts of the real keyboard.
  * "Pressed" is the physical keyboard (if passthrough is on) OR'ed with the
  * keys injected by the Pi. This happens in a pin change interrupt that only
  * looks the answer up in a table prepared by commit(): the rows change about
@@ -57,8 +56,6 @@ struct ScanDiag {
 	uint8_t rowsDriven;			/* DDRA bits seen set (rows pulled low) */
 	uint8_t portA;				/* PORTA at the end (must be 0) */
 	uint16_t interrupts;		/* column interrupts meanwhile */
-	uint8_t rowsSeenLow;		/* PINA bits seen low while not pulled by the Mega */
-	uint16_t rowLowEvents;		/* how often a row went low that way */
 };
 
 /* Watch the column lines for ms milliseconds (blocks meanwhile) */

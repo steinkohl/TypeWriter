@@ -205,14 +205,11 @@ class KeyWalkTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertIn("L0 108-190", " ".join(info))
         self.assertIn("L7 L8 L9 L5", " ".join(info))
-        problems, _ = wt.analyze_scan({**scan, "u9": "150-19428"})
-        self.assertIn("L9 stays low", problems[0])
-        released = {**scan, "u1": "132-144"}
-        self.assertEqual(wt.scan_differences(released, released), [])
-        driven = {**released, "c1": "18", "u1": "156-188"}
-        diffs = wt.scan_differences(driven, released)
-        self.assertIn("L1 strobed 18x instead of 40x", diffs[0])
-        self.assertIn("L1 up to 188 instead of 144", diffs[1])
+        problems, info = wt.analyze_scan({**scan, "u9": "150-19428"})
+        self.assertEqual(problems, [])
+        self.assertIn("L9 stays low between the scans", " ".join(info))
+        problems, _ = wt.analyze_scan({**scan, "u3": "150-5000"})
+        self.assertIn("L3 stays low", problems[0])
 
     def test_bridges(self):
         good = ["low 10"] + [f"short {wt.MB_COL_PINS[k]} {wt.MB_ROW_PINS[k]}"

@@ -163,8 +163,8 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
             problems.append(f"{pin(MB_COL_PINS[c])} is never strobed: wire missing or on "
                             f"the wrong pin")
         elif n < expected * 0.8:
-            problems.append(f"{pin(MB_COL_PINS[c])} is strobed only {n}x instead of ~{expected}x: "
-                            f"loose contact?")
+            info.append(f"{pin(MB_COL_PINS[c])} was seen only {n}x instead of ~{expected}x "
+                        f"(very short strobes can be missed; check the wire if typing fails)")
     multi = int(scan.get("multi", "0"))
     overlap = int(scan.get("overlap_us", "-1"))
     if multi and 0 <= overlap <= 30:
@@ -197,35 +197,17 @@ def analyze_scan(scan: dict[str, str]) -> tuple[list[str], list[str]]:
         info.append("Strobe length per column (µs): " + ", ".join(timings))
     held = [c for c in range(10) if scan.get(f"u{c}", "").partition("-")[2].isdigit()
             and int(scan[f"u{c}"].partition("-")[2]) > 1000]
-    if held:
+    if held == [9]:
+        info.append("L9 stays low between the scans (about 19 ms of every 20 ms): "
+                    "that is how the KX-R191 idles, fine.")
+    elif held:
         problems.append(
             "Column " + ", ".join(f"L{c}" for c in held) + " stays low for more than 1 ms. "
-            "A healthy KX-R191 strobes every column L9 … L0 for about 200 µs each. A column "
-            "held low means the typewriter believes a key is pressed: something pulls a "
-            "mainboard row (right connector) low, or the typewriter just scans that way "
-            "when idle. The scan with released rows tells which."
+            "The KX-R191 strobes L5 … L0, L7, L8 for about 150 µs each and only rests on "
+            "L9. Another column held low means the typewriter is busy or believes a key "
+            "is pressed."
         )
     return problems, info
-
-
-def _strobe_max(scan: dict[str, str], c: int) -> int:
-    hi = scan.get(f"u{c}", "").partition("-")[2]
-    return int(hi) if hi.isdigit() else 0
-
-
-def scan_differences(driven: dict[str, str], released: dict[str, str]) -> list[str]:
-    """How the scan with driven rows differs from the one with released rows."""
-    diffs = []
-    for c in range(10):
-        n_d, n_r = int(driven.get(f"c{c}", "0")), int(released.get(f"c{c}", "0"))
-        if n_r and n_d < n_r * 0.8:
-            diffs.append(f"L{c} strobed {n_d}x instead of {n_r}x")
-    longer = [f"L{c} up to {_strobe_max(driven, c)} instead of {_strobe_max(released, c)} µs"
-              for c in range(9)
-              if _strobe_max(released, c) and _strobe_max(driven, c) > _strobe_max(released, c) + 20]
-    if longer:
-        diffs.append("strobes longer: " + ", ".join(longer))
-    return diffs
 
 
 def _cycle(order: list[int]) -> list[int]:
@@ -388,45 +370,13 @@ class Tester:
         self.say("\n2) Column strobes of the typewriter (mainboard, left connector)")
         self.say("   Typewriter ON, do not touch the keyboard.")
         input("   Press Enter to start...")
-        # Alternating, so a change over time cannot pass for a difference
-        # between the two modes. The rows are released in both (firmware 10+
-        # only pulls rows low for a key); "normal" keeps the Mega's column
-        # interrupts running, "released" switches them off.
-        runs = []
-        for n in range(2):
-            runs.append(("released", self.link.scan_diag(500, released=True)))
-            runs.append(("normal", self.link.scan_diag(500)))
+        scan = self.link.scan_diag(500)
         held = sorted(self._keys_still_down())
         if held:
             self.report("scan", [f"The Mega sees keyboard keys pressed although nobody touches "
                                  f"the keyboard: {', '.join(describe_key(k) for k in held)}"])
-        problems, info = analyze_scan(runs[1][1])
-        self.say("   -- normal operation --")
+        problems, info = analyze_scan(scan)
         self.report("scan", problems, info)
-        self.say("   -- strobes per column in each run (released = Mega interrupts off) --")
-        for n, (mode, scan) in enumerate(runs, 1):
-            counts = " ".join(f"L{c}={scan.get(f'c{c}', '0')}" for c in range(10) if c != 6)
-            longest = max(_strobe_max(scan, c) for c in range(9))
-            line = (f"run {n} {mode:8} {counts}  longest strobe (L0-L8) {longest} µs  "
-                    f"rows_driven={scan.get('rows_driven', '?')} porta={scan.get('porta', '?')} "
-                    f"isr={scan.get('isr', '?')} rows_low={scan.get('rows_low', '?')} "
-                    f"row_events={scan.get('row_events', '?')}")
-            self.say(f"   {line}")
-            self.info.append(f"[scan] {line}")
-        def fewer(a, b):  # columns strobed clearly less often in a than in b
-            return [c for c in range(10)
-                    if int(a.get(f"c{c}", "0")) < 0.8 * int(b.get(f"c{c}", "0"))]
-        rel = [scan for mode, scan in runs if mode == "released"]
-        nor = [scan for mode, scan in runs if mode == "normal"]
-        if all(fewer(n, r) for n in nor for r in rel) and not fewer(rel[0], rel[1]) \
-                and not fewer(rel[1], rel[0]):
-            cols = ", ".join(f"L{c}" for c in fewer(nor[0], rel[0]))
-            self.report("scan", [], [
-                f"{cols} show up less often in every run with the Mega's interrupts on, and "
-                "regularly in every run with them off. rows_driven=0 means the Mega did not "
-                "pull any row low meanwhile."])
-        else:
-            self.report("scan", [], ["No consistent difference between the modes."])
 
     def step_keyboard(self) -> None:
         self.say("\n3) Keyboard -> Mega")
@@ -462,35 +412,6 @@ class Tester:
         finally:
             self.link.set_passthrough(True)
         self.report("keyboard", analyze_keys(results))
-
-    def step_timing(self) -> None:
-        self.say("\nTiming experiment (minimal firmware): the same line with different timings.")
-        self.say(f"   Each line should read  {TIMING_TEXT}")
-        self.say("   A wrong key can switch the typewriter into another mode (CODE, caps,")
-        self.say("   shift lock), which spoils the following lines. So: switch the typewriter")
-        self.say("   OFF and ON again before EVERY line.")
-        lines = []
-        try:
-            for n, (label, delay, hold, presses, pp) in enumerate(TIMING_VARIANTS, 1):
-                answer = input(f"\n   Line {n}: {label}\n   Typewriter off and on, then "
-                               f"Enter = print, s = skip, q = stop: ")
-                if answer.strip().lower() == "q":
-                    break
-                if answer.strip().lower() == "s":
-                    continue
-                self.link.command(f"D {delay} {hold} {presses} {pp}")
-                self.link.tap([keymap.RETURN], 400)
-                for ch in TIMING_TEXT:
-                    try:
-                        self.link.tap([keymap.BASE[ch]], 250)
-                    except LinkError as exc:
-                        self.say(f"     {ch}: {exc}")
-                self.link.tap([keymap.RETURN], 400)
-                printed = input("   What is on the paper? ('|' for a strike between letters): ")
-                lines.append(f"line {n} ({label}): {printed.strip()}")
-        finally:
-            self.link.command("D 0 0 2 0")
-        self.report("timing", [], lines)
 
     def step_bridge(self) -> None:
         self.say("\nHarness test: mainboard plugs OFF, each column wire Lk joined to row wire Rk")
@@ -738,24 +659,8 @@ class Tester:
         self.report("printer", problems, info)
 
 STEPS = ["shorts", "scan", "keyboard", "print", "led"]
-EXTRA_STEPS = ["scanner", "printer", "timing", "type", "bridge", "static"]  # only when named
-
-# Timing experiment (minimal firmware, command D): which press timing
-# makes the typewriter read the keys right? (label, delay_us, hold_us,
-# presses, push_pull); hold 0 = until the column rises.
-TIMING_VARIANTS = [
-    ("as now: press at strobe start, release at strobe end, 2x", 0, 0, 2, 0),
-    ("release 120 us after strobe start", 0, 120, 2, 0),
-    ("release 100 us after strobe start", 0, 100, 2, 0),
-    ("release 80 us after strobe start", 0, 80, 2, 0),
-    ("release 60 us after strobe start", 0, 60, 2, 0),
-    ("pressed 1x", 0, 0, 1, 0),
-    ("pressed 3x", 0, 0, 3, 0),
-    ("rows driven high when released (original project)", 0, 0, 2, 1),
-]
-# Earlier run: pressing 30 us late or releasing after 40 us printed nothing,
-# so the typewriter reads the rows somewhere between ~10 and ~80 us.
-TIMING_TEXT = "1234567890"
+EXTRA_STEPS = ["scanner", "printer", "type", "bridge", "static"]  # only when named
+MINIMAL_STEPS = {"printer", "type", "bridge", "static"}  # what the minimal firmware can do
 
 
 def main(argv=None) -> None:
@@ -792,16 +697,13 @@ def main(argv=None) -> None:
 
     try:
         status = link.query_status()
-        if int(status.get("fw", "0")) < 12:
+        if int(status.get("fw", "0")) < 13:
             sys.exit(f"Firmware {status.get('fw')} is too old for this test (column 7 must be "
                      f"read on D2), flash the current one: cd firmware && pio run -t upload")
-        if status.get("minimal") == "1" and set(steps) - {"printer", "timing", "type", "bridge", "static"}:
-            sys.exit("The minimal firmware is on the Mega. It can only type (steps 'printer' "
-                     "and 'timing'). "
+        if status.get("minimal") == "1" and set(steps) - MINIMAL_STEPS:
+            sys.exit("The minimal firmware is on the Mega. It only supports the steps "
+                     f"{', '.join(sorted(MINIMAL_STEPS))}. "
                      "Flash the full one for the other steps: cd firmware && pio run -t upload")
-        if "timing" in steps and status.get("minimal") != "1":
-            sys.exit("The step 'timing' needs the minimal firmware: "
-                     "cd firmware-minimal && pio run -t upload")
         tester = Tester(link, events)
         for step in steps:
             try:

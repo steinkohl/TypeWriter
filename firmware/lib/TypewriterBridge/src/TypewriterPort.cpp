@@ -182,7 +182,6 @@ void begin()
 	buildSelection();
 	memset(twFastTable, 0, sizeof(twFastTable));
 
-	/* rows: outputs, released = high */
 	/*
 	 * rows: open drain. A pressed row is an output driving low, a released
 	 * row an input without pull-up. Driving released rows high (push-pull)
@@ -192,16 +191,15 @@ void begin()
 	DDRA = 0;
 	PORTA = 0;
 	/*
-	 * columns: plain inputs, no pull-up. The real keyboard does not pull
-	 * the column lines up either; the typewriter may read them as option
-	 * straps when it starts, and a pull-up from the Mega would change them.
+	 * columns: inputs with pull-up. The typewriter only pulls its columns
+	 * low and leaves them floating otherwise.
 	 */
 	DDRB &= ~0x7F;
-	PORTB &= ~0x7F;				/* PB7 (D13, on-board LED) unused */
+	PORTB |= 0x7F;				/* PB7 (D13, on-board LED) unused */
 	DDRE &= ~_BV(PE4);
-	PORTE &= ~_BV(PE4);
+	PORTE |= _BV(PE4);
 	DDRJ &= ~0x03;
-	PORTJ &= ~0x03;
+	PORTJ |= 0x03;
 
 	/* pin change interrupts on all column lines */
 	PCMSK0 = 0x7F;				/* PB0..PB6 */
@@ -310,25 +308,8 @@ uint8_t watchHits()
 	return hits;
 }
 
-/* Pull-ups on the column inputs (the typewriter only pulls them low) */
-static void columnPullups(bool on)
-{
-	if (on) {
-		PORTB |= 0x7F;
-		PORTE |= _BV(PE4);
-		PORTJ |= 0x03;
-	} else {
-		PORTB &= ~0x7F;
-		PORTE &= ~_BV(PE4);
-		PORTJ &= ~0x03;
-	}
-}
-
 ScanDiag scanDiag(uint16_t ms, bool released)
 {
-	bool pullupsWereOn = PORTJ & 0x01;
-	columnPullups(true);
-	delay(2);
 	uint8_t savedPcicr = PCICR;
 	uint8_t savedEimsk = EIMSK;
 	if (released) {
@@ -350,7 +331,6 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 	unsigned long lastRelease = 0;
 	unsigned long multiSince = 0;
 	uint16_t prev = strobedColumns();
-	uint8_t prevRowsLow = 0;
 	uint8_t sreg = SREG;
 	cli();
 	isrCount = 0;
@@ -359,14 +339,7 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 
 	while (millis() - start < ms) {
 		uint16_t now = strobedColumns();
-		uint8_t ddra = DDRA;
-		d.rowsDriven |= ddra;
-		uint8_t rowsLow = (uint8_t) ~PINA & (uint8_t) ~ddra;
-		if (rowsLow & ~prevRowsLow) {
-			d.rowLowEvents++;
-		}
-		d.rowsSeenLow |= rowsLow;
-		prevRowsLow = rowsLow;
+		d.rowsDriven |= DDRA;
 		if (now == prev) {
 			continue;
 		}
@@ -423,7 +396,6 @@ ScanDiag scanDiag(uint16_t ms, bool released)
 		}
 		prev = now;
 	}
-	columnPullups(pullupsWereOn);
 	sreg = SREG;
 	cli();
 	d.interrupts = isrCount;

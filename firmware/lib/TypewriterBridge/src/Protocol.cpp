@@ -194,10 +194,7 @@ void cmdScan(const char *p)
 	Serial.print(d.portA, HEX);
 	Serial.print(F(" isr="));
 	Serial.print(d.interrupts);
-	Serial.print(F(" rows_low="));
-	Serial.print(d.rowsSeenLow, HEX);
-	Serial.print(F(" row_events="));
-	Serial.print(d.rowLowEvents);
+
 	Serial.print(F(" order="));
 	for (uint8_t i = 0; i < d.orderLen; i++) {
 		Serial.print(d.order[i]);

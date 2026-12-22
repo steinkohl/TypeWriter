@@ -118,6 +118,10 @@ step by step and names the wires and Mega pins of every problem it finds:
 
 Single steps can be run on their own, e.g. `typewriter-test scan print`.
 
+More tests, run by name only: `type` (type free text line by line, minimal
+firmware too), `bridge` (harness check: mainboard plugs off, every column wire
+joined to its row wire) and `static` (fixed links inside the keyboard).
+
 Two key-by-key tests go through **every key**, top row to bottom row, left to
 right; run them by name:
 
@@ -263,8 +267,11 @@ on the left with pin 0 on the right makes the typewriter type an "e".
 
 ### How the typewriter scans the keyboard
 
-The mainboard pulls each column low in turn (about 100–200 µs each) and checks
-whether a row goes low with it – if so, the key at that crossing is pressed.
+The mainboard pulls each column low in turn and checks whether a row goes low
+with it – if so, the key at that crossing is pressed. Measured on this machine
+with the logic analyzer firmware: every 20 ms it strobes L5, L4, L3, L2, L1, L0,
+L7, L8 for about 150 µs each, then rests on L9 for the remaining ~19 ms; L6
+(no keys) stays low all the time.
 
 The Mega keeps an internal matrix of "which keys should be pressed right now"
 (physical keyboard OR keys tapped by the Pi). A pin change interrupt on the
@@ -274,9 +281,17 @@ held keys, Shift, key repeat etc. work exactly as with the original keyboard.
 
 ## Status
 
-The firmware compiles for the Mega 2560, and the Pi side is tested against a
-simulated Mega. This rebuild has **not yet** been tried on the real machine –
-the timings (`--key-gap`, `--return-gap`, `--hold-scans`) may need tuning.
+The minimal firmware types correctly on the real machine. The full firmware
+(keyboard passthrough + injection) builds; the Pi side is tested against a
+simulated Mega.
+
+### If the typewriter prints wrong characters
+
+Wrong but repeatable characters, or `|` strokes between two letters, even from
+the real keyboard or a plain jumper wire between a column and a row pin: the
+daisy wheel motor is losing steps. On this machine one contact of the flat
+flex cable (FFC) to the stepper motor had come off its plug. With the battery
+removed the KX-R191 beeps twice after homing and stops: put it back.
 
 Based on the original "Typewriter Arduino project" by Xou (printing via the
 Arduino only, without keyboard passthrough).
