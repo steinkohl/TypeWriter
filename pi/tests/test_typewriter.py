@@ -332,5 +332,94 @@ class DaemonTest(unittest.TestCase):
         self.assertIsNotNone(self.tw._link)
 
 
+class FakeLLM:
+    def __init__(self, answer="Früher war mehr Farbband. 🚀 **Ja**"):
+        self.answer = answer
+        self.calls = []
+
+    def chat(self, messages):
+        self.calls.append(messages)
+        for i in range(0, len(self.answer), 4):
+            yield self.answer[i:i + 4]
+
+
+class ChatTest(unittest.TestCase):
+    def test_decoder(self):
+        from typewriter import chat
+        lines = []
+        dec = chat.KeyDecoder(lines.append)
+        def tap(key, shift=False):
+            if shift:
+                dec.key(True, keymap.SHIFT)
+            dec.key(True, key)
+            dec.key(False, key)
+            if shift:
+                dec.key(False, keymap.SHIFT)
+        for ch in "hallo":
+            tap(keymap.BASE[ch])
+        tap(keymap.BASE["h"], shift=True)
+        tap(keymap.SPACE)
+        tap(keymap.DEAD_ACCENT)
+        tap(keymap.BASE["e"])
+        tap(keymap.BASE["x"])
+        tap(chat.BACKSPACE)
+        tap(keymap.SHIFTED["?"], shift=True)
+        dec.key(True, keymap.CODE)   # Code + key: no text
+        tap(keymap.BASE["b"])
+        dec.key(False, keymap.CODE)
+        tap(keymap.RETURN)
+        self.assertEqual(lines, ["halloH é?"])
+
+    def test_caps_lock_from_led(self):
+        from typewriter import chat
+        lines = []
+        dec = chat.KeyDecoder(lines.append, caps_lock=lambda: True)
+        for key in (keymap.BASE["a"], keymap.BASE["1"], keymap.RETURN):
+            dec.key(True, key)
+        self.assertEqual(lines, ["A1"])
+
+    def test_sanitize_and_wrap(self):
+        from typewriter import chat
+        self.assertEqual(chat.sanitize("**Ja** – „gut“ 😀 ç"), 'Ja - "gut"  c')
+        out = "".join(chat.printable_stream(iter(["Eins zwei dr", "ei vier fünf sechs"]), 16, 2))
+        self.assertEqual(out, "  Eins zwei drei\n  vier fünf\n  sechs")
+
+    def test_conversation_in_daemon(self):
+        fake = FakeMega()
+        llm = FakeLLM()
+        tw = Typewriter(Config(key_gap_ms=0, return_gap_ms=0, width=40, chat=True,
+                               morse_on_connect=""), fake, llm=llm)
+        worker = threading.Thread(target=tw.run, daemon=True)
+        worker.start()
+        try:
+            tw._ensure_link()
+            fake.press(keymap.CODE)
+            fake.press(keymap.SPACE)
+            fake.press(keymap.SPACE, False)
+            fake.press(keymap.CODE, False)
+            for ch in "hi":
+                fake.press(keymap.BASE[ch])
+            fake.press(keymap.RETURN)
+            for _ in range(300):
+                if len(llm.calls) == 2 and fake.text.count("Ja\n\n") == 2:
+                    break
+                threading.Event().wait(0.02)
+            tw.wait_idle()
+            self.assertTrue(tw.chatting)
+            self.assertEqual(llm.calls[0][-1]["content"], chat_module().GREETING)
+            self.assertEqual(llm.calls[1][-1], {"role": "user", "content": "hi"})
+            self.assertEqual(llm.calls[1][0]["role"], "system")
+            self.assertEqual(fake.text.count("    Früher war mehr Farbband. Ja\n\n"), 2)
+            self.assertTrue(fake.passthrough)
+        finally:
+            tw.stop()
+            worker.join(5)
+
+
+def chat_module():
+    from typewriter import chat
+    return chat
+
+
 if __name__ == "__main__":
     unittest.main()

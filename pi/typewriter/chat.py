@@ -1,0 +1,293 @@
+"""Talk to the typewriter: a small local LLM (Ollama) gives it a personality.
+
+The pieces:
+
+- :class:`KeyDecoder` turns the key events of the physical keyboard (which the
+  Mega reports while it passes the keys through) back into text, line by line.
+- :class:`OllamaClient` streams a reply from a local Ollama server.
+- :func:`sanitize` and :class:`StreamWrapper` make that reply printable: only
+  characters the daisy wheel has, wrapped and indented for the paper.
+- :class:`Conversation` keeps the persona and a short history.
+
+typewriterd glues them together (see ``--chat``).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import unicodedata
+import urllib.request
+from importlib import resources
+from typing import Callable, Iterable, Iterator
+
+from . import keymap
+
+log = logging.getLogger("typewriter.chat")
+
+BACKSPACE: keymap.Key = (9, 2)  # correction key: deletes the last character
+TAB: keymap.Key = (3, 2)
+
+_BASE = {key: ch for ch, key in keymap.BASE.items()}
+_SHIFTED = {key: ch for ch, key in keymap.SHIFTED.items()}
+
+
+# --- keyboard -> text -------------------------------------------------------
+class KeyDecoder:
+    """Rebuilds what is typed on the physical keyboard from key events.
+
+    ``on_line`` is called with every finished line (on RETURN). Shift, caps
+    lock, the accent dead key and the correction key are taken into account;
+    keys pressed together with Code are typewriter functions, not text.
+    """
+
+    def __init__(self, on_line: Callable[[str], None],
+                 caps_lock: Callable[[], bool | None] = lambda: None):
+        self._on_line = on_line
+        self._caps_from_led = caps_lock
+        self._caps_toggled = False
+        self._shift = False
+        self._code = False
+        self._accent = ""
+        self.line = ""
+
+    def reset(self) -> None:
+        self._accent = ""
+        self.line = ""
+
+    @property
+    def code_held(self) -> bool:
+        return self._code
+
+    def _caps(self) -> bool:
+        led = self._caps_from_led()
+        return self._caps_toggled if led is None else led
+
+    def key(self, down: bool, key: keymap.Key) -> None:
+        if key == keymap.SHIFT:
+            self._shift = down
+            return
+        if key == keymap.CODE:
+            self._code = down
+            return
+        if not down:
+            return
+        if self._code:
+            return  # Code + key: a typewriter function
+        if key == keymap.CAPS_LOCK:
+            self._caps_toggled = not self._caps_toggled
+        elif key == keymap.RETURN:
+            line, self.line, self._accent = self.line, "", ""
+            self._on_line(line)
+        elif key in (BACKSPACE, keymap.CURSOR_LEFT):
+            self.line = self.line[:-1]
+            self._accent = ""
+        elif key == keymap.DEAD_ACCENT:
+            self._accent = "\u0300" if self._shift else "\u0301"
+        elif key in (keymap.SPACE, TAB):
+            self._add(" ")
+        else:
+            ch = (_SHIFTED if self._shift else _BASE).get(key)
+            if ch is None:
+                return
+            if ch.isalpha() and self._caps() and not self._shift and ch != "ß":
+                ch = ch.upper()
+            self._add(ch)
+
+    def _add(self, ch: str) -> None:
+        if self._accent:
+            accent, self._accent = self._accent, ""
+            if ch == " ":
+                ch = "´" if accent == "\u0301" else "`"
+            else:
+                ch = unicodedata.normalize("NFC", ch + accent)
+        self.line += ch
+
+
+# --- reply -> paper ---------------------------------------------------------
+_MARKDOWN = re.compile(r"[*#`•]")
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _printable(ch: str) -> str:
+    """ch itself, a stand-in the wheel has, or '' to drop it (emoji etc.)."""
+    if ch in " \n" or keymap.taps_for_char(ch):
+        return ch
+    if ch in keymap.FALLBACK:
+        return keymap.FALLBACK[ch]
+    stripped = "".join(c for c in unicodedata.normalize("NFKD", ch)
+                       if not unicodedata.combining(c))
+    if stripped and stripped != ch and all(keymap.taps_for_char(c) for c in stripped):
+        return stripped
+    return ""
+
+
+def sanitize(text: str) -> str:
+    """Only characters the typewriter can print; no Markdown."""
+    text = _THINK.sub("", unicodedata.normalize("NFC", text))
+    text = _MARKDOWN.sub("", text).replace("\t", " ").replace("\r", "")
+    return "".join(_printable(ch) for ch in text)
+
+
+class StreamWrapper:
+    """Word wrap for text that arrives piece by piece.
+
+    ``feed()`` returns what can be typed already (complete words), ``finish()``
+    the rest. Every line starts with ``indent`` spaces; blank lines in the
+    reply are kept, at most one in a row.
+    """
+
+    def __init__(self, width: int, indent: int = 0):
+        self.width = max(width, indent + 10)
+        self.indent = " " * indent
+        self._word = ""
+        self._col = 0  # 0: nothing on the current line yet
+        self._space = False
+        self._newlines = 0
+
+    def feed(self, text: str) -> str:
+        out = []
+        for ch in text:
+            if ch == "\n":
+                out.append(self._flush())
+                self._newlines += 1
+                self._space = False
+            elif ch == " ":
+                out.append(self._flush())
+                self._space = self._col > 0
+            else:
+                self._word += ch
+        return "".join(out)
+
+    def finish(self) -> str:
+        return self._flush()
+
+    def _flush(self) -> str:
+        if not self._word:
+            return ""
+        out = ""
+        word, self._word = self._word, ""
+        if self._col and self._newlines:
+            out += "\n" * min(self._newlines, 2)
+            self._col = 0
+        self._newlines = 0
+        if self._col and self._col + 1 + len(word) > self.width:
+            out += "\n"
+            self._col = 0
+        if self._col == 0:
+            out += self.indent
+            self._col = len(self.indent)
+        elif self._space:
+            out += " "
+            self._col += 1
+        while self._col + len(word) > self.width:  # longer than a line
+            cut = self.width - self._col
+            out += word[:cut] + "\n" + self.indent
+            word = word[cut:]
+            self._col = len(self.indent)
+        out += word
+        self._col += len(word)
+        self._space = False
+        return out
+
+
+# --- the model --------------------------------------------------------------
+class OllamaClient:
+    """Minimal streaming client for Ollama's /api/chat."""
+
+    def __init__(self, url: str = "http://localhost:11434", model: str = "gemma3:4b",
+                 options: dict | None = None, timeout: float = 300):
+        self.url = url.rstrip("/")
+        self.model = model
+        self.options = {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300,
+                        **(options or {})}
+        self.timeout = timeout
+
+    def _post(self, path: str, body: dict):
+        req = urllib.request.Request(
+            self.url + path, data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        return urllib.request.urlopen(req, timeout=self.timeout)
+
+    def chat(self, messages: list[dict]) -> Iterator[str]:
+        body = {"model": self.model, "messages": messages, "stream": True,
+                "keep_alive": -1, "options": self.options}
+        with self._post("/api/chat", body) as resp:
+            for raw in resp:
+                if not raw.strip():
+                    continue
+                part = json.loads(raw)
+                if part.get("error"):
+                    raise RuntimeError(part["error"])
+                piece = part.get("message", {}).get("content", "")
+                if piece:
+                    yield piece
+                if part.get("done"):
+                    break
+
+    def warm_up(self) -> None:
+        """Load the model into memory (the first load takes a while)."""
+        with self._post("/api/generate", {"model": self.model, "keep_alive": -1}) as resp:
+            resp.read()
+
+
+# --- the conversation -------------------------------------------------------
+def default_persona() -> str:
+    return resources.files("typewriter").joinpath("persona.txt").read_text("utf-8")
+
+
+GREETING = ("[Jemand hat gerade den Gesprächsmodus eingeschaltet und sitzt jetzt an "
+            "deiner Tastatur. Begrüße ihn, in einem oder zwei Sätzen.]")
+FAREWELL = ("[Der Gesprächsmodus wird jetzt ausgeschaltet, du bist gleich wieder eine "
+            "ganz normale Schreibmaschine. Verabschiede dich in einem Satz.]")
+
+
+class Conversation:
+    """Persona + the last ``history`` messages."""
+
+    def __init__(self, llm, persona: str | None = None, history: int = 16):
+        self.llm = llm
+        self.persona = persona if persona is not None else default_persona()
+        self.history = history
+        self.messages: list[dict] = []
+
+    def reset(self) -> None:
+        self.messages = []
+
+    def reply(self, user_text: str) -> Iterator[str]:
+        """Stream the answer to ``user_text``; it joins the history once done."""
+        self.messages.append({"role": "user", "content": user_text})
+        self.messages = self.messages[-self.history:]
+        while self.messages and self.messages[0]["role"] != "user":
+            self.messages.pop(0)
+        answer = []
+        try:
+            for piece in self.llm.chat([{"role": "system", "content": self.persona}]
+                                       + self.messages):
+                answer.append(piece)
+                yield piece
+        finally:
+            text = "".join(answer).strip()
+            if text:
+                self.messages.append({"role": "assistant", "content": text})
+            else:
+                self.messages.pop()  # no answer: forget the question too
+
+
+def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator[str]:
+    """Model output -> text ready to type (sanitized, wrapped, indented)."""
+    wrapper = StreamWrapper(width, indent)
+    pending = ""
+    for piece in pieces:
+        pending += piece
+        if "<think>" in pending and "</think>" not in pending:
+            continue  # wait for the end of a reasoning block
+        out = wrapper.feed(sanitize(pending))
+        pending = ""
+        if out:
+            yield out
+    out = wrapper.feed(sanitize(pending)) + wrapper.finish()
+    if out:
+        yield out

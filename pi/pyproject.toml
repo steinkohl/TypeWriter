@@ -17,3 +17,6 @@ typewriter-testpage = "typewriter.testpage:main"
 
 [tool.setuptools]
 packages = ["typewriter"]
+
+[tool.setuptools.package-data]
+typewriter = ["persona.txt"]

@@ -8,6 +8,10 @@ talk to that.
 While no job is running, the Mega passes the physical keyboard through to
 the typewriter. During a job the keyboard is locked; pressing the Code key
 cancels the job.
+
+With ``--chat`` the typewriter can also talk (see chat.py): Code + the chat
+key (default Space) switches the conversation mode on and off. In that mode
+every line typed on the keyboard is answered by a local LLM.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 from . import keymap
 from .link import Link, LinkError
 from .text import decode, prepare
+from . import chat
 
 log = logging.getLogger("typewriterd")
 
@@ -47,6 +52,23 @@ class Config:
     morse_on_done: str = ""
     morse_on_cancel: str = "SOS"
     morse_on_error: str = ""
+    # conversation mode (local LLM via Ollama)
+    chat: bool = False
+    chat_start_on: bool = False
+    chat_key: keymap.Key = keymap.SPACE  # Code + this key toggles the mode
+    chat_url: str = "http://localhost:11434"
+    chat_model: str = "gemma3:4b"
+    chat_persona: str = ""  # file with the persona, "" = built-in
+    chat_indent: int = 4
+    chat_history: int = 16
+
+
+@dataclass
+class ChatTurn:
+    """A queued conversation step: a typed line, or entering/leaving the mode."""
+
+    kind: str  # "line", "start" or "stop"
+    text: str = ""
 
 
 class JobCancelled(Exception):
@@ -56,14 +78,30 @@ class JobCancelled(Exception):
 class Typewriter:
     """Types print jobs, one after the other."""
 
-    def __init__(self, config: Config, port=None):
+    def __init__(self, config: Config, port=None, llm=None):
         self.config = config
         self._port = port  # injected fake port (tests / --simulate)
         self._link: Link | None = None
-        self._jobs: queue.Queue[str] = queue.Queue()
+        self._jobs: queue.Queue[str | ChatTurn] = queue.Queue()
         self._cancel = threading.Event()
         self._printing = False
         self._stop = threading.Event()
+        self.chatting = False
+        self._conversation: chat.Conversation | None = None
+        self._decoder: chat.KeyDecoder | None = None
+        if config.chat:
+            if llm is None:
+                llm = chat.OllamaClient(config.chat_url, config.chat_model)
+            persona = None
+            if config.chat_persona:
+                with open(config.chat_persona, encoding="utf-8") as f:
+                    persona = f.read()
+            self._conversation = chat.Conversation(llm, persona, config.chat_history)
+            self._decoder = chat.KeyDecoder(
+                self._on_chat_line, lambda: self._link.caps_lock if self._link else None
+            )
+            if config.chat_start_on:
+                self._set_chat(True)
 
     # -- public ------------------------------------------------------------
     def submit(self, data: bytes) -> None:
@@ -90,7 +128,10 @@ class Typewriter:
                 self._ensure_link(quiet=True)
                 continue
             try:
-                self._print(text)
+                if isinstance(text, ChatTurn):
+                    self._chat_turn(text)
+                else:
+                    self._print(text)
             except JobCancelled:
                 log.warning("job cancelled from the keyboard")
                 self.morse(self.config.morse_on_cancel)
@@ -150,6 +191,80 @@ class Typewriter:
         log.debug("key %s %s", "down" if down else "up", key)
         if down and key == keymap.CODE and self._printing:
             self._cancel.set()
+        dec = self._decoder
+        if dec is None:
+            return
+        if down and key == self.config.chat_key and dec.code_held:
+            self._set_chat(not self.chatting)
+        elif self.chatting and not self._printing:
+            dec.key(down, key)
+        elif key in (keymap.SHIFT, keymap.CODE):
+            dec.key(down, key)  # keep track of the modifiers anyway
+
+    # -- conversation ------------------------------------------------------
+    def _set_chat(self, on: bool) -> None:
+        if on == self.chatting:
+            return
+        self.chatting = on
+        log.info("conversation mode %s", "on" if on else "off")
+        self._decoder.reset()
+        self._jobs.put(ChatTurn("start" if on else "stop"))
+
+    def _on_chat_line(self, line: str) -> None:
+        if line.strip():
+            log.info("typed: %s", line)
+            self._jobs.put(ChatTurn("line", line))
+
+    def _chat_turn(self, turn: ChatTurn) -> None:
+        conv = self._conversation
+        if turn.kind == "start":
+            conv.reset()
+            prompt, before = chat.GREETING, "\n"
+        elif turn.kind == "stop":
+            prompt, before = chat.FAREWELL, ""
+        else:
+            prompt, before = turn.text, ""
+        cfg = self.config
+        try:
+            pieces = chat.printable_stream(conv.reply(prompt), cfg.width, cfg.chat_indent)
+            self._type_stream(pieces, before=before, after="\n\n")
+        except (OSError, RuntimeError, ValueError) as exc:  # LLM not reachable etc.
+            log.error("no answer from the language model: %s", exc)
+            self._type_stream(iter([" " * cfg.chat_indent + "(Kein Anschluss unter dieser "
+                                    "Nummer: das Sprachmodell antwortet nicht.)"]),
+                              before=before, after="\n\n")
+        if turn.kind == "stop":
+            conv.reset()
+
+    def _type_stream(self, pieces, before: str = "", after: str = "") -> None:
+        """Type text as it arrives (keyboard locked meanwhile, Code cancels)."""
+        link = self._ensure_link()
+        if link is None:
+            raise LinkError("typewriter not connected")
+        cfg = self.config
+        self._cancel.clear()
+        self._printing = True
+        link.set_passthrough(False)
+        column = 0
+        try:
+            for text in _chain([before], pieces, [after]):
+                for tap in keymap.taps_for_text(text):
+                    if self._cancel.is_set():
+                        link.cancel()
+                        raise JobCancelled()
+                    if tap.is_return:
+                        gap = cfg.return_gap_ms + cfg.return_gap_per_col_ms * column
+                        column = 0
+                    else:
+                        gap = cfg.key_gap_ms
+                        column += 1
+                    link.tap(tap.keys, gap)
+        finally:
+            self._printing = False
+            try:
+                link.set_passthrough(True)
+            except LinkError:
+                pass
 
     # -- printing ----------------------------------------------------------
     def _print(self, text: str) -> None:
@@ -186,6 +301,11 @@ class Typewriter:
                 pass
         log.info("job done in %.0f s", time.monotonic() - started)
         self.morse(cfg.morse_on_done)
+
+
+def _chain(*parts):
+    for part in parts:
+        yield from part
 
 
 class _JobHandler(socketserver.BaseRequestHandler):
@@ -245,10 +365,27 @@ def parse_args(argv=None) -> Config:
         attr = f"morse_on_{event}"
         p.add_argument(f"--morse-on-{event}", default=getattr(d, attr), metavar="TEXT",
                        help=f"Morse this on the LED {help_text} ('%(default)s', '' = off)")
+    g = p.add_argument_group("conversation mode (local LLM)")
+    g.add_argument("--chat", action="store_true",
+                   help="Code + chat key switches a conversation mode on and off")
+    g.add_argument("--chat-start-on", action="store_true", help="start in conversation mode")
+    g.add_argument("--chat-key", default=f"{d.chat_key[0]}{d.chat_key[1]}", metavar="RC",
+                   help="row/column digits of the key that toggles it with Code "
+                        "(%(default)s = Space)")
+    g.add_argument("--chat-url", default=d.chat_url, help="Ollama server (%(default)s)")
+    g.add_argument("--chat-model", default=d.chat_model, help="Ollama model (%(default)s)")
+    g.add_argument("--chat-persona", default=d.chat_persona, metavar="FILE",
+                   help="text file with the personality (default: built-in)")
+    g.add_argument("--chat-indent", type=int, default=d.chat_indent,
+                   help="indent of the typewriter's answers (%(default)s)")
+    g.add_argument("--chat-history", type=int, default=d.chat_history,
+                   help="messages the typewriter remembers (%(default)s)")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
+    if not (len(a.chat_key) == 2 and a.chat_key.isdigit()):
+        p.error("--chat-key needs two digits: row and column, e.g. 39")
     logging.basicConfig(
         level=logging.DEBUG if a.verbose else logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
@@ -260,6 +397,10 @@ def parse_args(argv=None) -> Config:
         morse_unit_ms=a.morse_unit, morse_on_connect=a.morse_on_connect,
         morse_on_done=a.morse_on_done, morse_on_cancel=a.morse_on_cancel,
         morse_on_error=a.morse_on_error,
+        chat=a.chat or a.chat_start_on, chat_start_on=a.chat_start_on,
+        chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
+        chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
+        chat_history=a.chat_history,
     )
 
 
@@ -271,6 +412,15 @@ def main(argv=None) -> None:
 
         port = FakeMega(echo=True)
     typewriter = Typewriter(config, port)
+    if config.chat:
+        def warm_up():
+            try:
+                typewriter._conversation.llm.warm_up()
+                log.info("language model %s loaded", config.chat_model)
+            except Exception as exc:
+                log.warning("language model not ready (%s): is Ollama running and the "
+                            "model pulled?  ollama pull %s", exc, config.chat_model)
+        threading.Thread(target=warm_up, name="llm-warm-up", daemon=True).start()
     server = JobServer((config.host, config.port), typewriter)
     threading.Thread(target=server.serve_forever, name="job-server", daemon=True).start()
     log.info("listening on %s:%d", config.host, config.port)
