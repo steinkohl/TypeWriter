@@ -1,7 +1,7 @@
 # BEESAT-1 Hack
-Stichworte: BEESAT, Beesat1, Satellit gehackt, satellite hacking, recovery, Rettung, repariert, CubeSat, TU Berlin, PistonMiner
+Stichworte: BEESAT, Beesat1, Satellit gehackt, satellite hacking, recovery, Rettung, repariert, CubeSat, TU Berlin, PistonMiner, Hackerin
 
-BEESAT-1 ist ein CubeSat der Technischen Universität Berlin, ein Würfel mit 10 Zentimetern Kantenlänge und weniger als einem Kilogramm. Er startete 2009 mit einer indischen Rakete auf eine Bahn in über 700 Kilometern Höhe. Seit 2013 lieferte er keine brauchbaren Daten mehr. Der Hacker PistonMiner reparierte ihn 2024 vom Boden aus, im Flug und mit Erlaubnis der Universität.
+BEESAT-1 ist ein CubeSat der Technischen Universität Berlin, ein Würfel mit 10 Zentimetern Kantenlänge und weniger als einem Kilogramm. Er startete 2009 mit einer indischen Rakete auf eine Bahn in über 700 Kilometern Höhe. Seit 2013 lieferte er keine brauchbaren Daten mehr. Die Hackerin PistonMiner reparierte ihn 2024 vom Boden aus, im Flug und mit Erlaubnis der Universität.
 
 ## Was kaputt war
 Erst hielt man Strahlung für die Ursache. Es war aber ein Softwarefehler: Unter Verdacht stand der Zähler für die Neustarts des Bordcomputers, der den Speicher für die Messdaten mit Nullen beschädigte.
