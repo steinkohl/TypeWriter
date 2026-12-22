@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import unicodedata
@@ -259,7 +260,9 @@ class OllamaClient:
                  options: dict | None = None, timeout: float = 300):
         self.url = url.rstrip("/")
         self.model = model
-        self.options = {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300,
+        # num_thread: leave one core to the system, or the Pi stops responding
+        self.options = {"temperature": 0.8, "num_ctx": 2048, "num_predict": 300,
+                        "num_thread": max(1, (os.cpu_count() or 4) - 1),
                         **(options or {})}
         self.timeout = timeout
 
@@ -288,7 +291,8 @@ class OllamaClient:
 
     def warm_up(self) -> None:
         """Load the model into memory (the first load takes a while)."""
-        with self._post("/api/generate", {"model": self.model, "keep_alive": -1}) as resp:
+        body = {"model": self.model, "keep_alive": -1, "options": self.options}
+        with self._post("/api/generate", body) as resp:
             resp.read()
 
 

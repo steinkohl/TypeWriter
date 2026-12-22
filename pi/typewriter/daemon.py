@@ -61,6 +61,8 @@ class Config:
     chat_persona: str = ""  # file with the persona, "" = built-in
     chat_indent: int = 4
     chat_history: int = 16
+    chat_threads: int = 0  # 0 = all cores but one
+    chat_ctx: int = 2048
 
 
 @dataclass
@@ -91,7 +93,10 @@ class Typewriter:
         self._decoder: chat.KeyDecoder | None = None
         if config.chat:
             if llm is None:
-                llm = chat.OllamaClient(config.chat_url, config.chat_model)
+                options = {"num_ctx": config.chat_ctx}
+                if config.chat_threads:
+                    options["num_thread"] = config.chat_threads
+                llm = chat.OllamaClient(config.chat_url, config.chat_model, options)
             persona = None
             if config.chat_persona:
                 with open(config.chat_persona, encoding="utf-8") as f:
@@ -387,6 +392,10 @@ def parse_args(argv=None) -> Config:
                    help="indent of the typewriter's answers (%(default)s)")
     g.add_argument("--chat-history", type=int, default=d.chat_history,
                    help="messages the typewriter remembers (%(default)s)")
+    g.add_argument("--chat-threads", type=int, default=d.chat_threads,
+                   help="CPU cores the model may use (default: all but one)")
+    g.add_argument("--chat-ctx", type=int, default=d.chat_ctx,
+                   help="context window in tokens; more needs more RAM (%(default)s)")
     p.add_argument("--simulate", action="store_true",
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -407,7 +416,7 @@ def parse_args(argv=None) -> Config:
         chat=a.chat or a.chat_start_on, chat_start_on=a.chat_start_on,
         chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
-        chat_history=a.chat_history,
+        chat_history=a.chat_history, chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
     )
 
 
