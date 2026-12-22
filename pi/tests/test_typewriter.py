@@ -585,6 +585,18 @@ class ArtTest(unittest.TestCase):
         self.assertEqual(set("".join(lines)), set("40C3 "))
         self.assertLessEqual(max(map(len, self.art.banner("Model Citizens " * 3).split("\n"))), 70)
 
+    def test_stretched_banner(self):
+        for text in ("C3SPACE", "HI", "H", "40C3", "MODELCITIZEN"):
+            for width in (5, 11, 41, 50, 69, 70, 82):
+                if width < 6 * len(text) - 1:
+                    continue
+                lines = self.art.banner(text, width, stretch=True).split("\n")
+                self.assertEqual(len(lines), 7)
+                self.assertEqual(max(map(len, lines)), width, (text, width))
+        self.assertEqual(len(self.art.banner("HI", 30, stretch=True, height=11).split("\n")), 11)
+        for line in self.art.banner("MODEL CITIZENS", 40, stretch=True).split("\n\n"):
+            self.assertEqual(max(map(len, line.split("\n"))), 40)
+
     def test_center_and_indent(self):
         self.assertEqual(self.art.center(["  ab", "", " abcd"], 10), ["    ab", "", "   abcd"])
         self.assertEqual(self.art.center(["abcdef"], 4), ["abcdef"])

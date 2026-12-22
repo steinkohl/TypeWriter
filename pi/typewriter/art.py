@@ -156,14 +156,14 @@ def motif(name: str, width: int = 0, **options) -> str:
 _FONT = {  # 5 x 7, one number per row
     "A": "14 17 17 31 17 17 17", "B": "30 17 17 30 17 17 30", "C": "14 17 16 16 16 17 14",
     "D": "30 17 17 17 17 17 30", "E": "31 16 16 30 16 16 31", "F": "31 16 16 30 16 16 16",
-    "G": "14 17 16 23 17 17 14", "H": "17 17 17 31 17 17 17", "I": "14 4 4 4 4 4 14",
+    "G": "14 17 16 23 17 17 14", "H": "17 17 17 31 17 17 17", "I": "31 4 4 4 4 4 31",
     "J": "7 2 2 2 2 18 12", "K": "17 18 20 24 20 18 17", "L": "16 16 16 16 16 16 31",
     "M": "17 27 21 21 17 17 17", "N": "17 25 25 21 19 19 17", "O": "14 17 17 17 17 17 14",
     "P": "30 17 17 30 16 16 16", "Q": "14 17 17 17 21 18 13", "R": "30 17 17 30 20 18 17",
     "S": "15 16 16 14 1 1 30", "T": "31 4 4 4 4 4 4", "U": "17 17 17 17 17 17 14",
     "V": "17 17 17 17 17 10 4", "W": "17 17 17 21 21 27 17", "X": "17 17 10 4 10 17 17",
     "Y": "17 17 10 4 4 4 4", "Z": "31 1 2 4 8 16 31", "0": "14 17 19 21 25 17 14",
-    "1": "4 12 4 4 4 4 14", "2": "14 17 1 2 4 8 31", "3": "30 1 1 14 1 1 30",
+    "1": "4 12 20 4 4 4 31", "2": "14 17 1 2 4 8 31", "3": "30 1 1 14 1 1 30",
     "4": "2 6 10 18 31 2 2", "5": "31 16 30 1 1 17 14", "6": "6 8 16 30 17 17 14",
     "7": "31 1 2 4 8 8 8", "8": "14 17 17 14 17 17 14", "9": "14 17 17 15 1 2 12",
     "Ä": "17 0 14 17 31 17 17", "Ö": "17 0 14 17 17 17 14", "Ü": "17 0 17 17 17 17 14",
@@ -173,24 +173,56 @@ _FONT = {  # 5 x 7, one number per row
 }
 
 
-def banner(text: str, width: int = 70, fill: str = "") -> str:
-    """Big letters, made of the text itself unless ``fill`` is given."""
+# Which of the 5 columns / 7 rows of a letter get the extra characters when it
+# is not stretched by a whole number: the strokes at the edges first.
+_EXTRA = {
+    5: ((), (2,), (0, 4), (0, 2, 4), (0, 1, 3, 4)),
+    7: ((), (3,), (0, 6), (0, 3, 6), (0, 1, 5, 6), (0, 1, 3, 5, 6), (0, 1, 2, 4, 5, 6)),
+}
+
+
+def _spread(dots: int, size: int) -> list[int]:
+    """How often to repeat each of ``dots`` columns or rows to fill ``size``."""
+    times, rest = divmod(max(size, dots), dots)
+    return [times + (i in _EXTRA[dots][rest]) for i in range(dots)]
+
+
+def banner(text: str, width: int = 70, fill: str = "", stretch: bool = False,
+           height: int = 7) -> str:
+    """Big letters, made of the text itself unless ``fill`` is given.
+
+    ``width`` is the limit; with ``stretch`` every line is exactly that wide:
+    all letters get the same width, what is left goes between them.
+    """
     text = text.upper().replace("ß", "SS").replace("ẞ", "SS")
     fill = (fill or text).replace(" ", "") or "#"
     out: list[str] = []
     for word_line in _wrap(text.split(), width):
         glyphs = [[int(n) for n in _FONT.get(c, _FONT["?"]).split()] for c in word_line]
-        wide = 2 if len(glyphs) * 12 - 2 <= width else 1
+        count = len(glyphs)
+        gaps = [2 if count * 12 - 2 <= width else 1] * (count - 1)
+        letter = 5 * (2 if count * 12 - 2 <= width else 1)
+        if stretch:
+            gap = max(1, round(width / (6 * count - 1)))
+            letter, rest = divmod(width - gap * (count - 1), count)
+            if letter < 5:
+                gap = 1
+                letter, rest = divmod(width - (count - 1), count)
+            gaps = [gap + ((i + 1) * rest // (count - 1) - i * rest // (count - 1))
+                    for i in range(count - 1)]
+        columns = _spread(5, letter)
         if out:
             out.append("")
-        for row in range(7):
-            dots = "0".join(format(g[row], "05b") for g in glyphs)
-            line, n = "", row
-            for dot in dots:
-                for _ in range(wide):
-                    line += fill[n % len(fill)] if dot == "1" else " "
-                    n += dot == "1"
-            out.append(line.rstrip())
+        for row, times in enumerate(_spread(7, height)):
+            for _ in range(times):
+                line, n = "", len(out)
+                for g, gap in zip(glyphs, gaps + [0]):
+                    for dot, wide in zip(format(g[row], "05b"), columns):
+                        for _ in range(wide):
+                            line += fill[n % len(fill)] if dot == "1" else " "
+                            n += dot == "1"
+                    line += " " * gap
+                out.append(line.rstrip())
     return "\n".join(out)
 
 
@@ -224,6 +256,10 @@ def main(argv=None) -> None:
     p.add_argument("--text", help="big letters instead of a picture")
     p.add_argument("--list", action="store_true", help="list the motifs")
     p.add_argument("--width", type=int, default=0, help="characters per line")
+    p.add_argument("--stretch", type=int, default=0, metavar="COLUMNS",
+                   help="with --text: pull every line to exactly this many characters")
+    p.add_argument("--height", type=int, default=7, metavar="LINES",
+                   help="with --text: height of the letters, at least 7 (%(default)s)")
     p.add_argument("--indent", type=int, default=0, help="spaces before every line")
     p.add_argument("--center", type=int, nargs="?", const=70, default=0, metavar="COLUMNS",
                    help="centre it on a line of this many characters (%(const)s if not given); "
@@ -245,7 +281,9 @@ def main(argv=None) -> None:
         p.error("--width must be positive")
     fill = "".join(a.fill.split())
     if a.text:
-        text = banner(a.text, a.width or 70, fill)
+        if a.stretch and a.stretch < 5:
+            p.error("--stretch needs at least 5 characters")
+        text = banner(a.text, a.stretch or a.width or 70, fill, bool(a.stretch), a.height)
     elif a.picture in MOTIFS:
         text = motif(a.picture, a.width, pitch=a.pitch, fill=fill, invert=a.invert)
     elif a.picture and Path(a.picture).is_file():

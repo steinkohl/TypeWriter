@@ -230,6 +230,8 @@ typewriter-art photo.png --width 70                    # any image, best with st
 typewriter-art --text C3SPACE --print                  # big letters
 ```
 
+`--stretch 70` pulls the big letters to exactly 70 characters, `--height 12`
+makes them 12 lines tall.
 `--center` puts it in the middle of a 70-character line (`--center 66` for
 another length), `--indent 5` moves it to the right, `--indent -5` to the left.
 `--pitch 12` keeps the proportions if the typewriter is set to 12 characters
