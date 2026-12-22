@@ -88,6 +88,13 @@ volatile uint16_t isrCount;			/* column interrupts (diagnostics) */
  */
 #define SEL_NONE 0xFF
 #define SEL_UNION 0xFE
+/*
+ * Column 6 has no keys, and the KX-R191 holds it low all the time. Counting
+ * it made every overlap of two strobes (L9 -> L5, L8 -> L9, L5 -> L4) look
+ * like three low columns, which got the rows of both neighbours: SPACE also
+ * typed "s", "c" also a space, "ä" also RETURN.
+ */
+#define IGNORED_COLS ((uint16_t) 1 << 6)
 uint8_t selection[1024];
 
 uint8_t physical[NUM_COLS];
@@ -118,7 +125,7 @@ void buildSelection()
 		next[p] = learnedNext[p];
 	}
 	for (uint16_t i = 0; i < 1024; i++) {
-		uint16_t low = ~i & 0x3FF;
+		uint16_t low = ~i & 0x3FF & ~IGNORED_COLS;
 		uint8_t pins[3];
 		uint8_t n = 0;
 		for (uint8_t p = 0; p < NUM_COLS && n < 3; p++) {

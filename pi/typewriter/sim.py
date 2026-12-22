@@ -116,7 +116,7 @@ class FakeMega:
             self._say("ok")
         elif cmd == "?":
             self._say(
-                f"status fw=13 passthrough={int(self.passthrough)} "
+                f"status fw=14 passthrough={int(self.passthrough)} "
                 f"scans={self.hold_scans} busy=0 led={self.led} morse=0 caps=0"
             )
             self._say("ok")
