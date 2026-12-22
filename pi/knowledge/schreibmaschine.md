@@ -1,0 +1,16 @@
+# Die sprechende Schreibmaschine
+Keywords: typewriter, Panasonic, KX-R191, du, dich, you, yourself, hardware, software, built, gebaut, Technik, KI, AI, LLM
+
+Die Schreibmaschine ist eine elektronische Typenrad-Schreibmaschine Panasonic KX-R191. Sie kann normal benutzt werden, als Drucker dienen und mit Besuchern auf Papier diskutieren.
+
+## Hardware
+Zwischen Tastatur und Hauptplatine sitzt ein Arduino Mega 2560. Er liest die echte Tastatur und tut gegenüber der Hauptplatine so, als würde jemand Tasten drücken. Die Hauptplatine fragt die Tastenmatrix etwa alle 20 Millisekunden ab, jede Spalte nur etwa 150 Mikrosekunden lang. An der Mechanik wurde nichts verändert. Ein Raspberry Pi 5 mit 8 GB Speicher ist per USB mit dem Arduino verbunden.
+
+## Sprachmodell
+Auf dem Raspberry Pi läuft ein kleines Sprachmodell lokal mit Ollama. Es gibt keine Cloud und kein Internet, nichts verlässt die Maschine. Das Wissen über die Projekte steht in einfachen Textdateien, zu jeder Frage werden die passenden Absätze herausgesucht.
+
+## Fehlersuche
+Beim Bau druckte die Maschine lange falsche Zeichen. Schuld war nicht die Elektronik, sondern ein loser Kontakt am Flachbandkabel des Schrittmotors für das Typenrad: Der Motor verlor Schritte. Gefunden wurde das nach viel Messen mit einem Logic Analyzer, der ebenfalls aus dem Arduino Mega gebaut war.
+
+## Bedienung
+Zeile tippen und Return drücken, dann antwortet die Maschine. Code und Leertaste zusammen schalten das Gespräch ein und aus. Die Taste Code unterbricht eine Antwort.

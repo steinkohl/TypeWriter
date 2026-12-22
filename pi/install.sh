@@ -32,6 +32,12 @@ elif grep -q -- "--device /dev/ttyACM0" /etc/default/typewriterd && [ ! -e /dev/
 	echo "Updated /etc/default/typewriterd: --device auto"
 fi
 
+# what the typewriter knows in conversation mode; never overwrites your edits
+install -d -m 755 /etc/typewriter/knowledge
+for f in knowledge/*.md; do
+	[ -e "/etc/typewriter/$f" ] || install -m 644 "$f" /etc/typewriter/knowledge/
+done
+
 install -m 644 systemd/typewriterd.service /etc/systemd/system/typewriterd.service
 systemctl daemon-reload
 systemctl enable typewriterd

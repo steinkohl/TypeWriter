@@ -1,6 +1,8 @@
 import socket
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from typewriter import keymap
 from typewriter.daemon import Config, JobServer, Typewriter
@@ -338,7 +340,7 @@ class FakeLLM:
         self.calls = []
         self.loaded = 0
 
-    def warm_up(self):
+    def warm_up(self, messages):
         self.loaded += 1
 
     def chat(self, messages):
@@ -498,6 +500,53 @@ class ModelLoadingTest(unittest.TestCase):
         finally:
             tw._stop.set()
             worker.join(5)
+
+
+class KnowledgeTest(unittest.TestCase):
+    def setUp(self):
+        from typewriter.knowledge import Knowledge
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "a.md").write_text(
+            "# Bodenstation\nKeywords: ground station\n\nEmpfängt Wettersatelliten.\n\n"
+            "## Antenne\nEine Kreuzdipol-Antenne auf dem Dach.\n", "utf-8")
+        (self.dir / "b.md").write_text(
+            "# Rakete Erna\nStichworte: rocket\n\nFliegt mit Zucker und Salpeter.\n", "utf-8")
+        (self.dir / "_vorlage.md").write_text("# Vorlage\n\nRakete\n", "utf-8")
+        self.kb = Knowledge(self.dir)
+
+    def first(self, *args):
+        found = self.kb.search(*args)
+        return found[0].title + "/" + found[0].text if found else None
+
+    def test_search(self):
+        self.assertEqual(self.kb.titles(), ["Bodenstation", "Rakete Erna"])
+        self.assertIn("Erna", self.first("Wie fliegt eure Rakete?"))
+        self.assertIn("Erna", self.first("What is this rocket about?"))
+        self.assertIn("Wettersat", self.first("Empfangt ihr Satelliten?"))  # compound
+        self.assertIn("Wettersat", self.first("was macht die Bodenstaton"))  # typo
+        self.assertIn("Kreuzdipol", self.first("Welche Antenne ist das?"))
+        self.assertIn("Erna", self.first("Und wer hat das gemacht?", "Was ist die Rakete?"))
+        self.assertIsNone(self.first("Hallo, wie geht es dir?"))
+
+    def test_edits_and_missing_folder(self):
+        from typewriter.knowledge import Knowledge
+        (self.dir / "c.txt").write_text("Ballon mit Kamera", "utf-8")
+        self.assertIn("Ballon", self.first("Ballon"))
+        self.assertEqual(Knowledge(self.dir / "nope").search("Rakete"), [])
+
+    def test_notes_reach_the_model_but_not_the_history(self):
+        from typewriter import chat
+        llm = FakeLLM("Ja.")
+        conv = chat.Conversation(llm, "P", knowledge=self.kb)
+        list(conv.reply(chat.GREETING))
+        self.assertNotIn("Notes", llm.calls[0][-1]["content"])
+        list(conv.reply("Was ist die Rakete?"))
+        self.assertIn("Zucker", llm.calls[1][-1]["content"])
+        self.assertTrue(llm.calls[1][-1]["content"].endswith("Was ist die Rakete?"))
+        self.assertIn("Rakete Erna", llm.calls[1][0]["content"])
+        self.assertNotIn("Zucker", str(conv.messages))
 
 
 def chat_module():

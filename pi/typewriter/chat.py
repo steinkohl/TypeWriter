@@ -25,6 +25,7 @@ from importlib import resources
 from typing import Callable, Iterable, Iterator
 
 from . import keymap
+from .knowledge import Knowledge
 
 log = logging.getLogger("typewriter.chat")
 
@@ -261,7 +262,7 @@ class OllamaClient:
         self.url = url.rstrip("/")
         self.model = model
         # num_thread: leave one core to the system, or the Pi stops responding
-        self.options = {"temperature": 0.8, "num_ctx": 2048, "num_predict": 300,
+        self.options = {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300,
                         "num_thread": max(1, (os.cpu_count() or 4) - 1),
                         **(options or {})}
         self.timeout = timeout
@@ -289,10 +290,13 @@ class OllamaClient:
                 if part.get("done"):
                     break
 
-    def warm_up(self) -> None:
-        """Load the model into memory (the first load takes a while)."""
-        body = {"model": self.model, "keep_alive": -1, "options": self.options}
-        with self._post("/api/generate", body) as resp:
+    def warm_up(self, messages: list[dict]) -> None:
+        """Load the model and let it read ``messages``. That takes a while on
+        a Pi; Ollama keeps what it has read, so the first answer that starts
+        with the same messages comes much sooner."""
+        body = {"model": self.model, "messages": messages, "stream": False,
+                "keep_alive": -1, "options": {**self.options, "num_predict": 1}}
+        with self._post("/api/chat", body) as resp:
             resp.read()
 
 
@@ -311,11 +315,38 @@ FAREWELL = ("[The conversation mode is being switched off; in a moment you are a
 class Conversation:
     """Persona + the last ``history`` messages."""
 
-    def __init__(self, llm, persona: str | None = None, history: int = 16):
+    def __init__(self, llm, persona: str | None = None, history: int = 16,
+                 knowledge: Knowledge | None = None):
         self.llm = llm
         self.persona = persona if persona is not None else default_persona()
         self.history = history
+        self.knowledge = knowledge
         self.messages: list[dict] = []
+
+    def warm_up(self) -> None:
+        self.llm.warm_up([self._system(), {"role": "user", "content": GREETING}])
+
+    def _system(self) -> dict:
+        titles = self.knowledge.titles() if self.knowledge else []
+        text = self.persona
+        if titles:
+            text += "\n\nYour card index has notes on: " + "; ".join(titles) + "."
+        return {"role": "system", "content": text}
+
+    def _with_notes(self, messages: list[dict]) -> list[dict]:
+        """Put matching notes before the last question (not into the history)."""
+        question = messages[-1]["content"]
+        if not self.knowledge or question in (GREETING, FAREWELL):
+            return messages
+        before = [m["content"] for m in messages[:-1]
+                  if m["role"] == "user" and m["content"] != GREETING]
+        found = self.knowledge.search(question, before[-1] if before else "")
+        if not found:
+            return messages
+        log.info("notes: %s", "; ".join(dict.fromkeys(p.title for p in found)))
+        notes = "\n".join(f"- {p.title}: {p.text}" for p in found)
+        return messages[:-1] + [{"role": "user", "content":
+                                 f"[Notes from your card index:\n{notes}]\n\n{question}"}]
 
     def reset(self) -> None:
         self.messages = []
@@ -330,8 +361,7 @@ class Conversation:
         started = time.monotonic()
         first = None
         try:
-            for piece in self.llm.chat([{"role": "system", "content": self.persona}]
-                                       + self.messages):
+            for piece in self.llm.chat([self._system()] + self._with_notes(self.messages)):
                 if first is None:
                     first = time.monotonic() - started
                 answer.append(piece)

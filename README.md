@@ -219,8 +219,8 @@ laid out portrait (297 mm wide); check that the carriage takes it.
 ## Talking to the typewriter (local LLM)
 
 With `--chat` the typewriter gets a personality: an old, stubborn machine that
-finds today's world too much, rather left-wing, weird, a space nerd and deeply
-suspicious of AI (of the language model in its own belly, too). It answers in German, and questions in English in professionally bad English. It runs
+is sick of everything new, left-wing, a space nerd who wants spaceflight to serve
+the common good, and hostile to AI (to the language model in its own belly, too). It answers in German, and questions in English in professionally bad English. It runs
 entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 
 ```bash
@@ -245,6 +245,14 @@ the model is ready.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
   your own. It also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
+- What it knows about your projects is in `/etc/typewriter/knowledge/`: one
+  text file (`.md` or `.txt`) per project, see `_vorlage.md` there. For each
+  question the best matching passages are given to the model. Edits work at
+  once. `install.sh` copies the files from `pi/knowledge/` there, but never
+  overwrites yours. The search finds words, not meanings: put other words
+  people may use (also English ones) into the `Stichworte:` line. To see what
+  a question finds:
+  `/opt/typewriter/venv/bin/python -m typewriter.knowledge "Was ist SatNOGS?"`
 - Other models: `--chat-model` (e.g. `qwen2.5:3b`, `llama3.2:3b`, or
   `gemma3:1b` for speed). On a Pi 5 with 8 GB a 3–4B model answers at a few
   tokens per second, still faster than the typewriter types. The model is

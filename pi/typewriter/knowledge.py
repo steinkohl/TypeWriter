@@ -1,0 +1,201 @@
+"""Knowledge for the conversation mode: a folder of plain text files.
+
+Every ``*.md`` / ``*.txt`` file is one subject (a project, say). Its first
+``# heading`` is the title. For each question the few best matching passages
+are looked up and given to the language model along with the question, so the
+folder can be much larger than the model's context window.
+
+The search compares words by their letter triples, which copes with German
+compounds ("Bodenstation" / "Bodenstationen"), and with typos. It does not
+know synonyms or translations: add a line ``Keywords: rocket, launcher, ...``
+to a file for words that people may use but the text does not contain.
+
+Files are read again for every question, so edits work without a restart.
+Files starting with ``_`` are ignored. Try a search without the typewriter:
+
+    python -m typewriter.knowledge "Was macht ihr mit Satelliten?"
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+import sys
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+log = logging.getLogger("typewriter.knowledge")
+
+DEFAULT_DIR = "/etc/typewriter/knowledge"
+MAX_PASSAGE = 700  # characters
+MAX_TITLES = 40
+
+_KEYWORDS = re.compile(r"^(keywords|stichworte|stichwörter)\s*:\s*(.*)$", re.IGNORECASE)
+_HEADING = re.compile(r"^(#+)\s+(.*)$")
+_STOPWORDS = set("""
+aber alle alles als also am an auch auf aus bei bin bist bitte da damit dann das dass
+dein deine dem den denn der des die dies diese dieser dieses dir doch du ein eine einem
+einen einer er erzaehl erzaehle es etwas euch euer eure fuer gibt hab habe haben hast
+hat hier ich ihr im in ist ja kann kannst koennen koennt mach machen macht machst man
+mal mehr mein mich mir mit nach nein nicht noch nun nur ob oder schon sein sich sie
+sind so soll ueber um und uns unser vom von vor war warum was weisst welche welcher
+welches wem wen wenn wer werden wie wieso wieviel wird wo wohl wozu zu zum zur
+a about all an and any are as at be been but by can could did do does explain for from
+get has have he here how i if in into is it its just know like many me much my no not
+of on one or our out she so some tell than that the their them then there these they
+project projects projekt projekte projekten viel viele vielen
+this to up us was we were what when where which who why will with would you your
+""".split())
+
+
+def _fold(text: str) -> str:
+    text = text.lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        text = text.replace(a, b)
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", _fold(text))
+            if len(w) > 1 and w not in _STOPWORDS}
+
+
+def _triples(word: str) -> set[str]:
+    return {word[i:i + 3] for i in range(len(word) - 2)}
+
+
+def _similarity(asked: str, word: str) -> float:
+    """1 = same word; less for a part of a compound, an inflection, a typo."""
+    if asked == word:
+        return 1.0
+    if min(len(asked), len(word)) < 4:
+        return 0.0
+    a, b = _triples(asked), _triples(word)
+    share = len(a & b) / min(len(a), len(b))
+    return 0.8 * share if share >= 0.6 else 0.0
+
+
+@dataclass
+class Passage:
+    title: str
+    text: str
+    words: set[str] = field(default_factory=set)  # of the passage itself
+    subject: set[str] = field(default_factory=set)  # of the title and keywords
+
+
+def split_file(text: str, name: str) -> list[Passage]:
+    """One file -> passages of whole paragraphs, each at most about MAX_PASSAGE."""
+    title, section = name, ""
+    keywords: list[str] = []
+    blocks: list[tuple[str, str]] = []  # (section, paragraph)
+    para: list[str] = []
+    titled = False
+
+    def end_paragraph():
+        if para:
+            blocks.append((section, " ".join(para)))
+            para.clear()
+
+    for line in text.splitlines():
+        line = line.strip()
+        heading, keyword = _HEADING.match(line), _KEYWORDS.match(line)
+        if heading or keyword or not line:
+            end_paragraph()
+        if heading and not titled:
+            title, titled = heading.group(2), True
+        elif heading:
+            section = heading.group(2)
+        elif keyword:
+            keywords.append(keyword.group(2))
+        elif line:
+            para.append(line)
+    end_paragraph()
+
+    subject = _words(title + " " + " ".join(keywords))
+    passages: list[Passage] = []
+    last = None
+    for section, paragraph in blocks:
+        for piece in _cut(paragraph):
+            if (section == last and passages
+                    and len(passages[-1].text) + len(piece) < MAX_PASSAGE):
+                passages[-1].text += " " + piece
+            else:
+                passages.append(Passage(title, (section + ": " if section else "") + piece))
+            last = section
+    for p in passages:
+        p.words, p.subject = _words(p.text), subject
+    return passages
+
+
+def _cut(paragraph: str) -> list[str]:
+    """Split a very long paragraph between sentences."""
+    out = [""]
+    for sentence in re.split(r"(?<=[.!?])\s+", paragraph):
+        if out[-1] and len(out[-1]) + len(sentence) > MAX_PASSAGE:
+            out.append("")
+        out[-1] = (out[-1] + " " + sentence).strip()
+    return out
+
+
+class Knowledge:
+    def __init__(self, folder: str | Path):
+        self.folder = Path(folder)
+
+    def passages(self) -> list[Passage]:
+        out: list[Passage] = []
+        if not self.folder.is_dir():
+            return out
+        for path in sorted(self.folder.iterdir()):
+            if path.suffix.lower() not in (".md", ".txt") or path.name.startswith(("_", ".")):
+                continue
+            try:
+                out += split_file(path.read_text("utf-8"), path.stem)
+            except (OSError, UnicodeDecodeError) as exc:
+                log.warning("cannot read %s: %s", path, exc)
+        return out
+
+    def titles(self) -> list[str]:
+        return list(dict.fromkeys(p.title for p in self.passages()))[:MAX_TITLES]
+
+    def search(self, question: str, previous: str = "", count: int = 3) -> list[Passage]:
+        """The passages that fit the question best, best first. ``previous``
+        (the question before) counts less; it helps with "And who built it?"."""
+        passages = self.passages()
+        asked = {w: 0.4 for w in _words(previous)}
+        asked.update({w: 1.0 for w in _words(question)})
+        scores = [0.0] * len(passages)
+        for word, weight in asked.items():
+            hits = [max(max((_similarity(word, w) for w in p.words), default=0.0),
+                        1.5 * max((_similarity(word, w) for w in p.subject), default=0.0))
+                    for p in passages]
+            found = sum(1 for h in hits if h)
+            if found:  # rare words say more than common ones
+                rarity = math.log(1 + len(passages) / found)
+                scores = [s + weight * rarity * h for s, h in zip(scores, hits)]
+        best = max(scores, default=0.0)
+        ranked = sorted(range(len(passages)), key=lambda i: -scores[i])
+        return [passages[i] for i in ranked[:count] if scores[i] > 0.4 * best > 0]
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    folder = DEFAULT_DIR
+    if len(args) >= 2 and args[0] == "--dir":
+        folder, args = args[1], args[2:]
+    kb = Knowledge(folder)
+    if not args:
+        print(f"{folder}: {len(kb.passages())} passages")
+        print("\n".join("- " + t for t in kb.titles()))
+        return
+    found = kb.search(" ".join(args))
+    for p in found:
+        print(f"[{p.title}]\n{p.text}\n")
+    if not found:
+        print("nothing found")
+
+
+if __name__ == "__main__":
+    main()
