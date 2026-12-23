@@ -409,8 +409,8 @@ class ChatTest(unittest.TestCase):
         try:
             tw._ensure_link()
             fake.press(keymap.CODE)
-            fake.press(keymap.SPACE)
-            fake.press(keymap.SPACE, False)
+            fake.press(keymap.BASE["a"])
+            fake.press(keymap.BASE["a"], False)
             fake.press(keymap.CODE, False)
             for ch in "hi":
                 fake.press(keymap.BASE[ch])
@@ -421,14 +421,104 @@ class ChatTest(unittest.TestCase):
                 threading.Event().wait(0.02)
             tw.wait_idle()
             self.assertTrue(tw.chatting)
-            self.assertEqual(llm.calls[0][-1]["content"], chat_module().GREETING)
-            self.assertEqual(llm.calls[1][-1], {"role": "user", "content": "hi"})
+            self.assertEqual(llm.calls[0][-1]["content"], chat_module().GREETINGS["de"])
+            self.assertTrue(llm.calls[1][-1]["content"].startswith("hi\n\n[Answer in German"))
+            self.assertEqual(tw._conversation.messages[2], {"role": "user", "content": "hi"})
             self.assertEqual(llm.calls[1][0]["role"], "system")
             self.assertEqual(fake.text.count("    Früher war mehr Farbband. Ja\n\n"), 2)
             self.assertTrue(fake.passthrough)
         finally:
             tw.stop()
             worker.join(5)
+
+
+class CodeKeysTest(unittest.TestCase):
+    """Code + A / S start a conversation, Code + Q stops everything."""
+
+    def start(self, llm=None, **options):
+        self.fake = FakeMega()
+        tw = Typewriter(Config(**{**dict(key_gap_ms=0, return_gap_ms=0, return_gap_per_col_ms=0,
+                                         chat=True, chat_rants=0, chat_wiggle=0,
+                                         morse_on_connect="", morse_on_cancel=""), **options}),
+                        self.fake, llm=llm or FakeLLM("Hi."))
+        tw._ensure_link()
+        if tw.config.chat:
+            tw.ensure_model()
+        worker = threading.Thread(target=tw.run, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 5)
+        self.addCleanup(tw.stop)
+        return tw
+
+    def code(self, ch):
+        key = keymap.BASE.get(ch) or keymap.SPACE
+        for k, down in ((keymap.CODE, True), (key, True), (key, False), (keymap.CODE, False)):
+            self.fake.press(k, down)
+
+    def until(self, condition):
+        for _ in range(250):
+            if condition():
+                return
+            threading.Event().wait(0.02)
+        self.fail("timeout: " + self.fake.text[-200:])
+
+    def test_languages_and_restart(self):
+        llm = FakeLLM("Hi.")
+        tw = self.start(llm)
+        self.code("s")
+        self.until(lambda: self.fake.text.count("Hi.\n\n") == 1)
+        self.assertIn("in English", llm.calls[0][-1]["content"])
+        for ch in "ja":
+            self.fake.press(keymap.BASE[ch])
+        self.fake.press(keymap.RETURN)
+        self.until(lambda: self.fake.text.count("Hi.\n\n") == 2)
+        self.assertIn("ja\n\n[Answer in English", llm.calls[1][-1]["content"])
+        self.code("a")
+        self.until(lambda: self.fake.text.count("Hi.\n\n") == 3)
+        self.assertIn("in German", llm.calls[2][-1]["content"])
+        self.assertEqual(len(llm.calls[2]), 2)  # the old conversation is forgotten
+        self.code(" ")  # the machine's own fixed space: nothing of ours
+        self.assertTrue(tw.chatting)
+
+    def test_quit_stops_answer_model_and_queue(self):
+        class Endless(FakeLLM):
+            closed = False
+
+            def chat(self, messages):
+                try:
+                    while True:
+                        yield "bla "
+                        threading.Event().wait(0.005)
+                finally:
+                    self.closed = True
+        llm = Endless()
+        tw = self.start(llm)
+        self.code("a")
+        self.until(lambda: "bla" in self.fake.text)
+        tw.submit(b"queued print job")
+        tw._on_chat_line("queued question")
+        self.code("q")
+        tw.wait_idle()
+        self.until(lambda: llm.closed and self.fake.passthrough)
+        self.assertFalse(tw.chatting)
+        self.assertNotIn("queued", self.fake.text)
+        tw.submit(b"afterwards")  # printing still works
+        self.until(lambda: "afterwards\n" in self.fake.text)
+        tw._conversation.llm = FakeLLM("Hi.")
+        self.code("s")
+        self.until(lambda: self.fake.text.endswith("Hi.\n\n"))
+        self.assertEqual(len(tw._conversation.messages), 2)  # nothing of the old answer
+
+    def test_quit_without_chat(self):
+        tw = self.start(chat=False)
+        tw.submit(b"x" * 50000 + b" end")
+        tw.submit(b"second")
+        self.until(lambda: "xx" in self.fake.text)
+        self.code("q")
+        tw.wait_idle()
+        self.assertNotIn("end", self.fake.text)
+        self.assertNotIn("second", self.fake.text)
+        self.assertTrue(self.fake.passthrough)
 
 
 class SlowLLM(FakeLLM):
@@ -470,7 +560,7 @@ class ModelLoadingTest(unittest.TestCase):
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
         try:
-            tw._set_chat(True)
+            tw._start_chat("de")
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
             self.assertEqual(fake.text, "\n    Hi.\n\n")
@@ -487,14 +577,14 @@ class ModelLoadingTest(unittest.TestCase):
         worker.start()
         try:
             self.assertEqual(llm.loaded, 0)
-            tw._set_chat(True)
+            tw._start_chat("de")
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
             self.assertTrue(fake.text.startswith(
                 "\nMoment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
                 "\n\n    Hi.\n\n"), fake.text)
-            tw._set_chat(False)
-            tw._set_chat(True)
+            tw.quit()
+            tw._start_chat("en")
             tw.wait_idle()
             self.assertEqual(llm.loaded, 1)  # stays loaded
             self.assertEqual(fake.text.count("warm werden"), 1)
@@ -549,11 +639,11 @@ class KnowledgeTest(unittest.TestCase):
         from typewriter import chat
         llm = FakeLLM("Ja.")
         conv = chat.Conversation(llm, "P", knowledge=self.kb)
-        list(conv.reply(chat.GREETING))
+        list(conv.reply(chat.GREETINGS["de"]))
         self.assertNotIn("Notes", llm.calls[0][-1]["content"])
         list(conv.reply("Was ist die Rakete?"))
         self.assertIn("Zucker", llm.calls[1][-1]["content"])
-        self.assertTrue(llm.calls[1][-1]["content"].endswith("Was ist die Rakete?"))
+        self.assertIn("]\n\nWas ist die Rakete?\n\n[Answer in German", llm.calls[1][-1]["content"])
         self.assertIn("Rakete Erna", llm.calls[1][0]["content"])
         self.assertNotIn("Zucker", str(conv.messages))
 
@@ -634,6 +724,11 @@ class ArtTest(unittest.TestCase):
             self.assertFalse(self.art.wants_list(text), text)
         from typewriter import chat
         llm = FakeLLM("Such dir was aus.")
+        conv = chat.Conversation(llm, "P")
+        conv.reset("en")
+        out = "".join(chat.answer(conv, "What can you draw?", 70, 4))
+        self.assertIn("a rocket, a satellite", " ".join(out.split()))
+        self.assertIn("Draw me a rocket", llm.calls.pop()[-1]["content"])
         out = "".join(chat.answer(chat.Conversation(llm, "P"), "Welche Motive hast du?", 70, 4))
         self.assertTrue(all(m.title in " ".join(out.split()) for m in self.art.MOTIFS.values()))
         self.assertLessEqual(max(map(len, out.split("\n"))), 70)
@@ -669,7 +764,7 @@ class RantTest(unittest.TestCase):
             self.assertTrue(self.ask(conv, "Na?", rant=True))
         with mock.patch("typewriter.chat.random.random", return_value=0.0):
             conv.reset()
-            self.assertFalse(self.ask(conv, chat.GREETING))
+            self.assertFalse(self.ask(conv, chat.GREETINGS["de"]))
             self.assertTrue(self.ask(conv, "Na?"))
         self.assertNotIn("Stage direction", str(conv.messages))
         never = chat.Conversation(FakeLLM("Ja."), "P")

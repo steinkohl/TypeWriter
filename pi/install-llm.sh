@@ -18,4 +18,4 @@ if [ -e "$CONF" ] && ! grep -q -- "--chat" "$CONF"; then
 fi
 systemctl restart typewriterd 2>/dev/null || true
 echo
-echo "Model $MODEL is ready. Code + Space on the typewriter starts a conversation."
+echo "Model $MODEL is ready. On the typewriter, Code + A starts a conversation in German, Code + S in English; Code + Q ends it."

@@ -34,38 +34,50 @@ LINES_PER_INCH = 6
 @dataclass(frozen=True)
 class Motif:
     title: str
+    english: str
     words: str  # what people may call it (regular expression)
     width: int  # characters, a good small size
 
+    def name(self, language: str = "de") -> str:
+        return self.english if language == "en" else self.title
+
 
 MOTIFS: dict[str, Motif] = {
-    "logo": Motif("das Logo des 40C3", r"40c3|congress|kongress|würfel|cube|"
+    "logo": Motif("das Logo des 40C3", "the logo of the 40C3",
+                  r"40c3|congress|kongress|würfel|cube|"
                   r"(?:das|dein|euer|ein|the|your|a)\s+logo(?=\W*(?:malen|zeichnen|drucken|$))", 36),
-    "beecon": Motif("das Logo von BEECON", r"beecon\w*|biene\w*|bees?", 60),
-    "lsf": Motif("das Logo der Libre Space Foundation", r"libre\s*space\w*|lsf", 52),
-    "sidloc": Motif("das Logo von SIDLOC", r"sidloc\w*", 66),
-    "esd": Motif("das ESD-Warnzeichen", r"esd\w*|warnzeichen|warnschild|elektrostat\w*", 44),
-    "rocket": Motif("eine Rakete", r"rakete\w*|rocket\w*|raumschiff\w*|spaceship\w*", 26),
-    "satellite": Motif("ein Satellit", r"satellit\w*|satellite\w*|cubesat\w*|beesat\S*|sonde|probe", 44),
-    "star": Motif("ein Stern", r"sterne?|stars?", 28),
-    "cat": Motif("eine sitzende Katze", r"kater", 34),
-    "kitty": Motif("ein Katzenkopf", r"katzen?\w*|kätzchen|cats?|kitty|kitten", 40),
-    "maneki": Motif("eine Winkekatze", r"winkekatze\w*|glückskatze\w*|maneki\S*|lucky cat", 40),
-    "unicorn": Motif("ein Pferdekopf", r"pferd\w*|horse|zebra", 44),
-    "mona": Motif("Mona (das Einhorn)", r"mona|einhorn\w*|unicorns?", 44),
-    "bep": Motif("bep (der Erzfeind von bip)", r"bep", 34),
-    "bip": Motif("bip (das Platinenwesen)", r"bip|platine\w*|circuit", 48),
-    "adam": Motif("Adam (das Dreieck)", r"adam|dreieck|triangle", 40),
-    "barbara": Motif("Barbara (der Kreis)", r"barbara|kreis|circle", 40),
-    "heart": Motif("ein Herz", r"herz\w*|hearts?", 26),
-    "phone": Motif("ein Telefon", r"telefon\w*|(?:tele)?phone", 44),
-    "mate": Motif("eine Flasche Mate", r"mate|flasche|bottle|getränk", 14),
-    "tv": Motif("ein Fernseher", r"fernseher|tv|television", 36),
-    "shark": Motif("ein Hai", r"hai|haifisch|shark", 38),
-    "skull": Motif("ein Posthorn mit Totenkopf", r"totenkopf|schädel|skull|posthorn|pirat\w*", 44),
-    "person": Motif("ein Pixelmännchen", r"männchen|mensch|person|human", 22),
-    "glasses": Motif("eine Schutzbrille", r"\w*brille|goggles|glasses", 54),
-    "robot": Motif("ein Roboter", r"roboter\w*|robots?", 20),
+    "beecon": Motif("das Logo von BEECON", "the BEECON logo", r"beecon\w*|biene\w*|bees?", 60),
+    "lsf": Motif("das Logo der Libre Space Foundation", "the logo of the Libre Space Foundation",
+                  r"libre\s*space\w*|lsf", 52),
+    "sidloc": Motif("das Logo von SIDLOC", "the SIDLOC logo", r"sidloc\w*", 66),
+    "esd": Motif("das ESD-Warnzeichen", "the ESD warning sign",
+                  r"esd\w*|warnzeichen|warnschild|elektrostat\w*", 44),
+    "rocket": Motif("eine Rakete", "a rocket",
+                  r"rakete\w*|rocket\w*|raumschiff\w*|spaceship\w*", 26),
+    "satellite": Motif("ein Satellit", "a satellite",
+                  r"satellit\w*|satellite\w*|cubesat\w*|beesat\S*|sonde|probe", 44),
+    "star": Motif("ein Stern", "a star", r"sterne?|stars?", 28),
+    "cat": Motif("eine sitzende Katze", "a sitting cat", r"kater", 34),
+    "kitty": Motif("ein Katzenkopf", "a cat's head", r"katzen?\w*|kätzchen|cats?|kitty|kitten", 40),
+    "maneki": Motif("eine Winkekatze", "a lucky cat",
+                  r"winkekatze\w*|glückskatze\w*|maneki\S*|lucky cat", 40),
+    "unicorn": Motif("ein Pferdekopf", "a horse's head", r"pferd\w*|horse|zebra", 44),
+    "mona": Motif("Mona (das Einhorn)", "Mona (the unicorn)", r"mona|einhorn\w*|unicorns?", 44),
+    "bep": Motif("bep (der Erzfeind von bip)", "bep (the arch enemy of bip)", r"bep", 34),
+    "bip": Motif("bip (das Platinenwesen)", "bip (the circuit board creature)",
+                  r"bip|platine\w*|circuit", 48),
+    "adam": Motif("Adam (das Dreieck)", "Adam (the triangle)", r"adam|dreieck|triangle", 40),
+    "barbara": Motif("Barbara (der Kreis)", "Barbara (the circle)", r"barbara|kreis|circle", 40),
+    "heart": Motif("ein Herz", "a heart", r"herz\w*|hearts?", 26),
+    "phone": Motif("ein Telefon", "a telephone", r"telefon\w*|(?:tele)?phone", 44),
+    "mate": Motif("eine Flasche Mate", "a bottle of Mate", r"mate|flasche|bottle|getränk", 14),
+    "tv": Motif("ein Fernseher", "a television set", r"fernseher|tv|television", 36),
+    "shark": Motif("ein Hai", "a shark", r"hai|haifisch|shark", 38),
+    "skull": Motif("ein Posthorn mit Totenkopf", "a post horn with a skull",
+                  r"totenkopf|schädel|skull|posthorn|pirat\w*", 44),
+    "person": Motif("ein Pixelmännchen", "a pixel person", r"männchen|mensch|person|human", 22),
+    "glasses": Motif("eine Schutzbrille", "safety goggles", r"\w*brille|goggles|glasses", 54),
+    "robot": Motif("ein Roboter", "a robot", r"roboter\w*|robots?", 20),
 }
 
 _DRAW = re.compile(

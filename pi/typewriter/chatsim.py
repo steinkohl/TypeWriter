@@ -24,6 +24,7 @@ HELP = """\
 /again       ask the last question again (another roll of the dice)
 /rant        ask the last question again and get an outburst
 /new         forget the conversation, like switching the mode off and on
+/de, /en     new conversation in German or English (Code + A, Code + S)
 /edit        edit the persona file ($EDITOR, otherwise nano)
 /temp 1.0    temperature: higher = wilder, lower = more predictable
 /notes       show or hide the notes from the knowledge folder
@@ -87,7 +88,7 @@ class Simulator:
 
     def greet(self) -> None:
         self.conversation.reset()
-        self.ask(chat.GREETING)
+        self.ask(chat.GREETINGS[self.conversation.language])
 
     def command(self, line: str) -> bool:
         """Handle "/..."; False = leave."""
@@ -95,7 +96,10 @@ class Simulator:
         options = self.conversation.llm.options
         if name == "/quit":
             return False
-        if name == "/new":
+        if name in ("/de", "/en"):
+            self.conversation.reset(name[1:])
+            self.greet()
+        elif name == "/new":
             self.greet()
         elif name in ("/again", "/rant") and self.last:
             self.conversation.forget_last()

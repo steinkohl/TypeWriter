@@ -13,7 +13,7 @@ Was ist SIDLOC?
 Wie wurde BEESAT-1 repariert?
 Wer hat BEECON bezahlt?
 Was kostet ein Ticket zum Mars?
-/new
+/en
 What do you think about SpaceX?
 Are you just a printer?
 How can I build my own ground station?

@@ -245,7 +245,7 @@ types the list.
 
 With `--chat` the typewriter gets a personality: an old, stubborn machine that
 is sick of everything new, left-wing, a space nerd who wants spaceflight to serve
-the common good, and hostile to AI (to the language model in its own belly, too). It answers in poetic, dry German, and in English if you ask in English. It runs
+the common good, and hostile to AI (to the language model in its own belly, too). It answers in poetic, dry German or in English. It runs
 entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 
 ```bash
@@ -255,18 +255,23 @@ cd pi && sudo ./install-llm.sh            # Ollama + gemma4:e2b-it-qat (about 4.
 The script also adds `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd`.
 typewriterd and Ollama start with the Pi, and typewriterd loads the model in
 the background (a few minutes on a Pi 5), without typing anything: there may
-be no paper in the machine. Code + Space starts the conversation and the
-typewriter greets you. If the model is still
+be no paper in the machine. Code + A (or S) starts the conversation and
+the typewriter greets you. If the model is still
 loading, it first types a line and moves the carriage back and forth until
 the model is ready.
 
-- **Code + Space** switches the conversation mode on (the typewriter greets
-  you) and off (it says goodbye). `--chat-key` picks another key; choose one
-  that has no Code function on the machine. `--chat-start-on` starts in it.
+- **Code + A** starts a conversation in German, **Code + S** one in English;
+  the typewriter greets you and keeps to that language. Pressed again, they
+  start a new conversation, e.g. for the next visitor.
+- **Code + Q** stops everything at once: the answer, all queued print jobs and
+  the conversation. Then it is an ordinary typewriter again. It also works
+  for print jobs without `--chat`. These three combinations have no function
+  of their own on the KX-R191. `--chat-start-on` starts in German.
 - Type a line and press **Return**: the line goes to the model, the answer is
   typed below it, indented. While the model is thinking the carriage moves a
   few steps back and forth (`--chat-wiggle`, 0 = keep still). The keyboard is
-  locked meanwhile; **Code** interrupts it.
+  locked meanwhile; **Code** alone interrupts the answer, and the conversation
+  goes on.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
   your own. It also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
@@ -276,7 +281,7 @@ the model is ready.
 - To work on the personality without wasting paper, talk to it in a terminal
   (also over ssh): `typewriter-chat --persona ~/persona.txt`. The file is
   created from the current persona and read again for every question; `/help`
-  lists the commands (`/edit`, `/again`, `/new`, `/temp`, ...). A fixed set of
+  lists the commands (`/edit`, `/again`, `/de`, `/en`, `/temp`, ...). A fixed set of
   test questions: `typewriter-chat --persona ~/persona.txt < pi/persona-fragen.txt`.
   When you like it, copy it to `/etc/typewriter/persona.txt`, which replaces
   the built-in one, and restart typewriterd.
@@ -292,8 +297,8 @@ the model is ready.
   `gemma3:1b` for speed). On a Pi 5 with 8 GB a 3–4B model answers at a few
   tokens per second, still faster than the typewriter types. The model is
   loaded when typewriterd starts and stays in memory.
-- The typewriter remembers the last 10 messages (`--chat-history`); switching
-  the mode off forgets the conversation.
+- The typewriter remembers the last 10 messages (`--chat-history`); a new
+  conversation starts with an empty memory.
 
 ### If the typewriter suddenly types very fast and then prints garbage
 

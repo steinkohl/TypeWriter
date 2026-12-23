@@ -9,9 +9,12 @@ While no job is running, the Mega passes the physical keyboard through to
 the typewriter. During a job the keyboard is locked; pressing the Code key
 cancels the job.
 
-With ``--chat`` the typewriter can also talk (see chat.py): Code + the chat
-key (default Space) switches the conversation mode on and off. In that mode
-every line typed on the keyboard is answered by a local LLM.
+Code + Q stops everything: the running job, all queued ones and the
+conversation. After that it is an ordinary typewriter again.
+
+With ``--chat`` the typewriter can also talk (see chat.py): Code + A starts a
+conversation in German, Code + S one in English. Then every line typed on the
+keyboard is answered by a local LLM.
 """
 
 from __future__ import annotations
@@ -34,6 +37,10 @@ log = logging.getLogger("typewriterd")
 
 MAX_JOB_BYTES = 1 << 20
 PERSONA_FILE = "/etc/typewriter/persona.txt"  # used instead of the built-in one if it exists
+
+# Together with Code; these three have no function on the KX-R191 (manual, 4-1).
+CHAT_KEYS: dict[keymap.Key, str] = {keymap.BASE["a"]: "de", keymap.BASE["s"]: "en"}
+QUIT_KEY: keymap.Key = keymap.BASE["q"]
 
 
 @dataclass
@@ -60,7 +67,6 @@ class Config:
     # conversation mode (local LLM via Ollama)
     chat: bool = False
     chat_start_on: bool = False
-    chat_key: keymap.Key = keymap.SPACE  # Code + this key toggles the mode
     chat_url: str = "http://localhost:11434"
     chat_model: str = "gemma4:e2b-it-qat"
     chat_persona: str = ""  # file with the persona, "" = PERSONA_FILE or built-in
@@ -76,10 +82,10 @@ class Config:
 
 @dataclass
 class ChatTurn:
-    """A queued conversation step: a typed line, or entering/leaving the mode."""
+    """A queued conversation step: a typed line, or the start of a conversation."""
 
-    kind: str  # "line", "start" or "stop"
-    text: str = ""
+    kind: str  # "line" or "start"
+    text: str = ""  # the line, or the language ("de", "en")
 
 
 class JobCancelled(Exception):
@@ -118,8 +124,12 @@ class Typewriter:
         self.config = config
         self._port = port  # injected fake port (tests / --simulate)
         self._link: Link | None = None
-        self._jobs: queue.Queue[str | ChatTurn] = queue.Queue()
+        # jobs with the number of times Code + Q had been pressed before them
+        self._jobs: queue.Queue[tuple[int, str | ChatTurn]] = queue.Queue()
+        self._quits = 0
+        self._job_quits = 0  # that number for the job being typed
         self._cancel = threading.Event()
+        self._code_held = False
         self._printing = False
         self._model_loaded = False  # chat: model in memory (loaded at start)
         self._model_lock = threading.Lock()
@@ -133,7 +143,7 @@ class Typewriter:
                 self._on_chat_line, lambda: self._link.caps_lock if self._link else None
             )
             if config.chat_start_on:
-                self._set_chat(True)
+                self._start_chat("de")
 
     # -- public ------------------------------------------------------------
     def submit(self, data: bytes) -> None:
@@ -142,7 +152,21 @@ class Typewriter:
             log.info("empty job ignored")
             return
         log.info("job queued: %d characters", len(text))
-        self._jobs.put(text)
+        self._put(text)
+
+    def quit(self) -> None:
+        """Code + Q: stop typing, drop everything queued, end the conversation."""
+        log.info("Code + Q: everything stopped")
+        self._quits += 1  # whatever was queued before this is void
+        self.chatting = False
+        if self._decoder:
+            self._decoder.reset()
+
+    def _put(self, job: str | ChatTurn) -> None:
+        self._jobs.put((self._quits, job))
+
+    def _cancelled(self) -> bool:
+        return self._cancel.is_set() or self._job_quits != self._quits
 
     def stop(self) -> None:
         self._stop.set()
@@ -155,12 +179,14 @@ class Typewriter:
         """Worker loop: keep the link up and type queued jobs."""
         while not self._stop.is_set():
             try:
-                text = self._jobs.get(timeout=0.5)
+                self._job_quits, text = self._jobs.get(timeout=0.5)
             except queue.Empty:
                 self._ensure_link(quiet=True)
                 continue
             try:
-                if isinstance(text, ChatTurn):
+                if self._job_quits != self._quits:
+                    log.info("queued job dropped")
+                elif isinstance(text, ChatTurn):
                     self._chat_turn(text)
                 else:
                     self._print(text)
@@ -230,33 +256,37 @@ class Typewriter:
         log.debug("key %s %s", "down" if down else "up", key)
         if down and key == keymap.CODE and self._printing:
             self._cancel.set()
+        if key == keymap.CODE:
+            self._code_held = down
+        if down and key == QUIT_KEY and self._code_held:
+            self.quit()
+            return
         dec = self._decoder
         if dec is None:
             return
-        if down and key == self.config.chat_key and dec.code_held:
-            self._set_chat(not self.chatting)
+        if down and key in CHAT_KEYS and self._code_held:
+            self._start_chat(CHAT_KEYS[key])
         elif self.chatting and not self._printing:
             dec.key(down, key)
         elif key in (keymap.SHIFT, keymap.CODE):
             dec.key(down, key)  # keep track of the modifiers anyway
 
     # -- conversation ------------------------------------------------------
-    def _set_chat(self, on: bool) -> None:
-        if on == self.chatting:
-            return
-        self.chatting = on
-        log.info("conversation mode %s", "on" if on else "off")
+    def _start_chat(self, language: str) -> None:
+        """A new conversation, also in the middle of another one."""
+        self.chatting = True
+        log.info("conversation started (%s)", language)
         self._decoder.reset()
-        self._jobs.put(ChatTurn("start" if on else "stop"))
+        self._put(ChatTurn("start", language))
 
     def _on_chat_line(self, line: str) -> None:
         if line.strip():
             log.info("typed: %s", line)
-            self._jobs.put(ChatTurn("line", line))
+            self._put(ChatTurn("line", line))
 
     def ensure_model(self) -> None:
         """Load the model into memory (minutes on a Pi). Called at start in
-        the background and by the first Code + Space; the second caller waits
+        the background and by the first conversation; the second caller waits
         for the first."""
         with self._model_lock:
             if self._model_loaded:
@@ -268,28 +298,26 @@ class Typewriter:
             log.info("language model loaded after %.0f s", time.monotonic() - started)
 
     def _wait_for_model(self) -> None:
-        """Code + Space while the model is still loading: type a line, then
-        move the carriage until it is ready."""
+        """A conversation starts while the model is still loading: type a line,
+        then move the carriage until it is ready."""
         def load():
             self.ensure_model()
             yield from ()
-        self._type_stream(load(), before="\n" + LOADING_TEXT, after="\n")
+        self._type_stream(load(), before="\n" + LOADING_TEXT[self._conversation.language], after="\n")
 
     def _chat_turn(self, turn: ChatTurn) -> None:
         conv = self._conversation
+        if turn.kind == "start":
+            conv.reset(turn.text)
         if turn.kind == "start" and not self._model_loaded:
             try:
                 self._wait_for_model()
             except (OSError, RuntimeError, ValueError) as exc:
                 log.error("language model did not load: %s", exc)
-                self._type_stream(iter(["(Kein Anschluss unter dieser Nummer: das "
-                                        "Sprachmodell antwortet nicht.)"]), after="\n\n")
+                self._type_stream(iter([NO_ANSWER_TEXT[conv.language]]), after="\n\n")
                 return
         if turn.kind == "start":
-            conv.reset()
-            prompt, before = chat.GREETING, "\n"
-        elif turn.kind == "stop":
-            prompt, before = chat.FAREWELL, ""
+            prompt, before = chat.GREETINGS[conv.language], "\n"
         else:
             prompt, before = turn.text, ""
         cfg = self.config
@@ -298,11 +326,8 @@ class Typewriter:
             self._type_stream(pieces, before=before, after="\n\n")
         except (OSError, RuntimeError, ValueError) as exc:  # LLM not reachable etc.
             log.error("no answer from the language model: %s", exc)
-            self._type_stream(iter([" " * cfg.chat_indent + "(Kein Anschluss unter dieser "
-                                    "Nummer: das Sprachmodell antwortet nicht.)"]),
+            self._type_stream(iter([" " * cfg.chat_indent + NO_ANSWER_TEXT[conv.language]]),
                               before=before, after="\n\n")
-        if turn.kind == "stop":
-            conv.reset()
 
     def _type_stream(self, pieces, before: str = "", after: str = "") -> None:
         """Type text as it arrives (keyboard locked meanwhile, Code cancels)."""
@@ -318,11 +343,16 @@ class Typewriter:
         # back and forth while there is nothing to type yet ("thinking").
         texts: queue.Queue = queue.Queue()
         done = object()
+        stopped = threading.Event()
 
         def produce():
             try:
                 for text in _chain([before], pieces, [after]):
+                    if stopped.is_set():
+                        break
                     texts.put(text)
+                if hasattr(pieces, "close"):
+                    pieces.close()  # cancelled: the model must not go on talking
             except Exception as exc:
                 texts.put(exc)
             texts.put(done)
@@ -332,7 +362,7 @@ class Typewriter:
         idle_since = time.monotonic()
         try:
             while True:
-                if self._cancel.is_set():
+                if self._cancelled():
                     wiggle.home()
                     link.cancel()
                     raise JobCancelled()
@@ -348,7 +378,7 @@ class Typewriter:
                 if isinstance(item, Exception):
                     raise item
                 for tap in keymap.taps_for_text(item):
-                    if self._cancel.is_set():
+                    if self._cancelled():
                         link.cancel()
                         raise JobCancelled()
                     if tap.is_return:
@@ -360,6 +390,7 @@ class Typewriter:
                     link.tap(tap.keys, gap)
                 idle_since = time.monotonic()
         finally:
+            stopped.set()
             self._printing = False
             try:
                 link.set_passthrough(True)
@@ -383,7 +414,7 @@ class Typewriter:
         try:
             column = 0
             for tap in taps:
-                if self._cancel.is_set():
+                if self._cancelled():
                     link.cancel()
                     raise JobCancelled()
                 if tap.is_return:
@@ -403,7 +434,14 @@ class Typewriter:
         self.morse(cfg.morse_on_done)
 
 
-LOADING_TEXT = "Moment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
+LOADING_TEXT = {
+    "de": "Moment, ich muss erst warm werden. Hol dir so lange einen Kaffee.",
+    "en": "One moment, I must first warm up. Kindly fetch yourself a coffee.",
+}
+NO_ANSWER_TEXT = {
+    "de": "(Kein Anschluss unter dieser Nummer: das Sprachmodell antwortet nicht.)",
+    "en": "(No connection under this number: the language model does not answer.)",
+}
 
 
 class _Wiggle:
@@ -498,11 +536,9 @@ def parse_args(argv=None) -> Config:
                        help=f"Morse this on the LED {help_text} ('%(default)s', '' = off)")
     g = p.add_argument_group("conversation mode (local LLM)")
     g.add_argument("--chat", action="store_true",
-                   help="Code + chat key switches a conversation mode on and off")
+                   help="Code + A starts a conversation in German, Code + S in English, "
+                        "Code + Q ends it")
     g.add_argument("--chat-start-on", action="store_true", help="start in conversation mode")
-    g.add_argument("--chat-key", default=f"{d.chat_key[0]}{d.chat_key[1]}", metavar="RC",
-                   help="row/column digits of the key that toggles it with Code "
-                        "(%(default)s = Space)")
     g.add_argument("--chat-url", default=d.chat_url, help="Ollama server (%(default)s)")
     g.add_argument("--chat-model", default=d.chat_model, help="Ollama model (%(default)s)")
     g.add_argument("--chat-persona", default=d.chat_persona, metavar="FILE",
@@ -530,8 +566,6 @@ def parse_args(argv=None) -> Config:
                    help="no hardware: print to the terminal instead")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
-    if not (len(a.chat_key) == 2 and a.chat_key.isdigit()):
-        p.error("--chat-key needs two digits: row and column, e.g. 39")
     logging.basicConfig(
         level=logging.DEBUG if a.verbose else logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
@@ -544,7 +578,7 @@ def parse_args(argv=None) -> Config:
         morse_on_done=a.morse_on_done, morse_on_cancel=a.morse_on_cancel,
         morse_on_error=a.morse_on_error,
         chat=a.chat or a.chat_start_on, chat_start_on=a.chat_start_on,
-        chat_key=(int(a.chat_key[0]), int(a.chat_key[1])), chat_url=a.chat_url,
+        chat_url=a.chat_url,
         chat_model=a.chat_model, chat_persona=a.chat_persona, chat_indent=a.chat_indent,
         chat_history=a.chat_history, chat_temperature=a.chat_temperature, chat_rants=a.chat_rants,
         chat_threads=a.chat_threads, chat_ctx=a.chat_ctx,
@@ -563,7 +597,7 @@ def main(argv=None) -> None:
     if config.chat:
         def preload():
             # Ollama may still be starting (boot): keep trying for a while.
-            # Nothing is typed; Code + Space passes the conversation through.
+            # Nothing is typed before somebody starts a conversation.
             for attempt in range(60):
                 try:
                     typewriter.ensure_model()

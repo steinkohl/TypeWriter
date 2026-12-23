@@ -61,10 +61,6 @@ class KeyDecoder:
         self._accent = ""
         self.line = ""
 
-    @property
-    def code_held(self) -> bool:
-        return self._code
-
     def _caps(self) -> bool:
         led = self._caps_from_led()
         return self._caps_toggled if led is None else led
@@ -78,8 +74,8 @@ class KeyDecoder:
             return
         if not down:
             return
-        if self._code:
-            return  # Code + key: a typewriter function
+        if self._code and key not in (keymap.SPACE, keymap.BASE["-"]):
+            return  # Code + key: a typewriter function (but fixed space and hyphen are text)
         if key == keymap.CAPS_LOCK:
             self._caps_toggled = not self._caps_toggled
         elif key == keymap.RETURN:
@@ -309,12 +305,18 @@ def default_persona() -> str:
     return resources.files("typewriter").joinpath("persona.txt").read_text("utf-8")
 
 
-GREETING = ("[Someone has just switched on the conversation mode and is now sitting at "
-            "your keyboard. Greet them in German, in two or three sentences: something odd "
-            "and funny of your own that makes them want to type back. No welcome phrase.]")
-FAREWELL = ("[The conversation mode is being switched off; in a moment you are an "
-            "ordinary typewriter again. Say goodbye in one sentence, in the language of "
-            "the conversation so far, German if there was none.]")
+# The language is chosen with the key that starts the conversation. The model is
+# reminded with every message, at the end: small models listen to that best.
+GREETINGS = {
+    lang: ("[Someone has just switched on the conversation mode and is now sitting at your "
+           f"keyboard. Greet them in {name}, in two or three sentences: something odd and "
+           "funny of your own that makes them want to type back. No welcome phrase.]")
+    for lang, name in (("de", "German"), ("en", "English"))
+}
+_LANGUAGE = {
+    "de": "[Answer in German, whatever language the message is in.]",
+    "en": "[Answer in English, even if the message or the notes are in German.]",
+}
 
 
 # Small models cannot do "only sometimes", so the dice are rolled here.
@@ -322,8 +324,7 @@ RANT = ("[Stage direction: this one gets to you, and now you blow your top. Eigh
         "sentences instead of the usual few. Start with a small detail from what was just "
         "typed, get worked up over three concrete outrages, each more absurd than the last, "
         "short breathless sentences, swearing at the system but not at the visitor. Then "
-        "stop abruptly and end with one very calm, dry sentence. Keep the language of the "
-        "visitor.]")
+        "stop abruptly and end with one very calm, dry sentence.]")
 _SORE_POINTS = re.compile(
     r"kapitalis|turbo|milliard|billionaire|musk|bezos|starlink|spacex|\babos?\b|abonnement|"
     r"subscription|\bcloud\b|\bki\b|\bai\b|chatgpt|openai|influencer|werbung|advertis|"
@@ -344,9 +345,10 @@ class Conversation:
         self.last_notes: list = []  # knowledge passages used for the last answer
         self.rants = rants  # chance of an outburst; four times that on a sore point
         self.ranting = False  # the last answer is one
+        self.language = "de"  # or "en"
 
     def warm_up(self) -> None:
-        self.llm.warm_up([self._system(), {"role": "user", "content": GREETING}])
+        self.llm.warm_up([self._system(), {"role": "user", "content": GREETINGS["de"]}])
 
     def _system(self) -> dict:
         titles = self.knowledge.titles() if self.knowledge else []
@@ -359,10 +361,10 @@ class Conversation:
         """Put matching notes before the last question (not into the history)."""
         self.last_notes = []
         question = messages[-1]["content"]
-        if not self.knowledge or question in (GREETING, FAREWELL):
+        if not self.knowledge or question in GREETINGS.values():
             return messages
         before = [m["content"] for m in messages[:-1]
-                  if m["role"] == "user" and m["content"] != GREETING]
+                  if m["role"] == "user" and m["content"] not in GREETINGS.values()]
         found = self.knowledge.search(question, before[-1] if before else "")
         self.last_notes = found
         if not found:
@@ -374,12 +376,13 @@ class Conversation:
 
     def _roll_rant(self, question: str) -> bool:
         """An outburst this time? Never twice in a row, nor on project questions."""
-        if self.ranting or self.last_notes or question in (GREETING, FAREWELL):
+        if self.ranting or self.last_notes or question in GREETINGS.values():
             return False
         chance = self.rants * (4 if _SORE_POINTS.search(question) else 1)
         return random.random() < chance
 
-    def reset(self) -> None:
+    def reset(self, language: str | None = None) -> None:
+        self.language = language or self.language
         self.messages = []
         self.ranting = False
 
@@ -397,11 +400,14 @@ class Conversation:
         self.messages = self.messages[-self.history:]
         while self.messages and self.messages[0]["role"] != "user":
             self.messages.pop(0)
-        messages = self._with_notes(self.messages)
+        history = self.messages  # reset() starts a new list; a late answer stays in this one
+        messages = self._with_notes(history)
         self.ranting = self._roll_rant(user_text) if rant is None else rant
         if self.ranting:
             log.info("outburst")
             direction = RANT
+        if user_text not in GREETINGS.values():
+            direction = (direction + "\n" + _LANGUAGE[self.language]).strip()
         if direction:
             messages = messages[:-1] + [
                 {"role": "user", "content": messages[-1]["content"] + "\n\n" + direction}]
@@ -419,9 +425,9 @@ class Conversation:
             log.info("answer (first word after %.1f s, done after %.1f s): %s",
                      first or 0, time.monotonic() - started, text or "-")
             if text:
-                self.messages.append({"role": "assistant", "content": text})
+                history.append({"role": "assistant", "content": text})
             else:
-                self.messages.pop()  # no answer: forget the question too
+                history.pop()  # no answer: forget the question too
 
 
 def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator[str]:
@@ -452,14 +458,13 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
 # Small models cannot draw: the pictures come from art.py, they only comment.
 _DRAWN = ("[Stage direction: you have just typed the picture above yourself, letter by letter: "
           "{title}. Do not draw anything now. Comment on your work in one or two sentences, "
-          "like an unappreciated artist, in the language of the visitor.]")
+          "like an unappreciated artist.]")
 _LISTED = ("[Stage direction: you have just typed the complete list of the pictures you can draw, "
            "it is above. Do not repeat it and do not draw anything now. Invite the visitor in one "
-           "or two sentences to pick one, for example with \"Male mir eine Rakete\", in the "
-           "language of the visitor.]")
+           "or two sentences to pick one, for example with \"{example}\".]")
 _NOT_DRAWN = ("[Stage direction: you can only draw these pictures: {titles}. If the visitor asked "
               "for a picture, do not draw anything; decline with a joke and offer two or three of "
-              "these that come close, in the language of the visitor.]")
+              "these that come close.]")
 
 
 def answer(conv: Conversation, question: str, width: int, indent: int,
@@ -467,14 +472,16 @@ def answer(conv: Conversation, question: str, width: int, indent: int,
     """Everything to type for ``question``: a picture if one was asked for,
     then what the model says."""
     direction = ""
-    if question in (GREETING, FAREWELL):
+    titles = ", ".join(m.name(conv.language) for m in art.MOTIFS.values())
+    if question in GREETINGS.values():
         pass
     elif art.wants_list(question):  # typed from the real list, the model would invent some
         log.info("list of pictures")
         space = " " * indent
-        yield textwrap.fill(", ".join(m.title for m in art.MOTIFS.values()) + ".", width,
+        yield textwrap.fill(titles + ".", width,
                             initial_indent=space, subsequent_indent=space) + "\n\n"
-        direction = _LISTED
+        direction = _LISTED.format(
+            example="Draw me a rocket" if conv.language == "en" else "Male mir eine Rakete")
     elif art.wants_picture(question):
         name = art.requested(question)
         try:
@@ -483,10 +490,9 @@ def answer(conv: Conversation, question: str, width: int, indent: int,
                 log.info("picture: %s", name)
                 yield "".join((" " * indent + line).rstrip() + "\n"
                               for line in picture.split("\n")) + "\n"
-                direction = _DRAWN.format(title=art.MOTIFS[name].title)
+                direction = _DRAWN.format(title=art.MOTIFS[name].name(conv.language))
             else:
-                direction = _NOT_DRAWN.format(
-                    titles=", ".join(m.title for m in art.MOTIFS.values()))
+                direction = _NOT_DRAWN.format(titles=titles)
         except (ImportError, OSError) as exc:  # no Pillow: let the model try
             log.warning("cannot draw: %s", exc)
     yield from printable_stream(
