@@ -494,11 +494,16 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
     wrapper = StreamWrapper(width, indent)
     pending = ""
     line_start = True
+    after_label = False
     for piece in pieces:
         pending += piece
+        if after_label:  # its space may come later than the label
+            pending = pending.lstrip(" ")
+            after_label = not pending
         if "<think>" in pending and "</think>" not in pending:
             continue  # wait for the end of a reasoning block
-        pending = _LABEL.sub("", pending)
+        pending, labels = _LABEL.subn("", pending)
+        after_label = after_label or bool(labels) and not pending
         # keep back what might be the start of "**", of a label or of a "# " heading
         keep = len(pending) - len(pending.rstrip("*#"))
         if keep == 0 and pending.endswith(" ") and pending.rstrip(" ").endswith("#"):

@@ -1,3 +1,4 @@
+import re
 import socket
 import tempfile
 import threading
@@ -798,8 +799,8 @@ class KnowledgeTest(unittest.TestCase):
     def test_labels_are_not_typed(self):
         from typewriter import chat
         for text in ("(German) Na gut.", "[English] Na gut.", "Na gut. (German)"):
-            for pieces in ([text], list(text)):
-                self.assertEqual("".join(chat.printable_stream(pieces, 70, 0)).strip(), "Na gut.")
+            for pieces in ([text], list(text), re.split("(?= )", text)):
+                self.assertEqual("".join(chat.printable_stream(pieces, 70, 0)).rstrip(), "Na gut.")
         self.assertIn("(ja)", "".join(chat.printable_stream(list("Na (ja) gut"), 70, 0)))
 
 
