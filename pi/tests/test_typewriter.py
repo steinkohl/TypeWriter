@@ -501,6 +501,7 @@ class CodeKeysTest(unittest.TestCase):
         tw.wait_idle()
         self.until(lambda: llm.closed and self.fake.passthrough)
         self.assertFalse(tw.chatting)
+        self.assertEqual(tw._conversation.messages, [])
         self.assertNotIn("queued", self.fake.text)
         tw.submit(b"afterwards")  # printing still works
         self.until(lambda: "afterwards\n" in self.fake.text)
@@ -519,6 +520,102 @@ class CodeKeysTest(unittest.TestCase):
         self.assertNotIn("end", self.fake.text)
         self.assertNotIn("second", self.fake.text)
         self.assertTrue(self.fake.passthrough)
+
+
+class NewSheetTest(CodeKeysTest):
+    test_languages_and_restart = test_quit_stops_answer_model_and_queue = None
+    test_quit_without_chat = None
+    ASK = "(Blatt voll. Neues einlegen, dann Code + Return.)\n"
+
+    def feed(self):
+        for k, down in ((keymap.CODE, True), (keymap.RETURN, True),
+                        (keymap.RETURN, False), (keymap.CODE, False)):
+            self.fake.press(k, down)
+
+    def printer(self, **options):
+        return self.start(**{**dict(chat=False, page_lines=10, paper_wait_ms=100,
+                                    leading_newline=False), **options})
+
+    def test_long_job_waits_for_paper(self):
+        tw = self.printer()
+        tw.submit("\n".join(f"line {i}" for i in range(1, 16)).encode())
+        self.until(lambda: tw._awaiting_paper)
+        self.assertTrue(self.fake.text.endswith("line 10\n" + self.ASK))
+        self.assertTrue(self.fake.passthrough)  # Code + Return must reach the typewriter
+        threading.Event().wait(0.3)
+        self.assertNotIn("line 11", self.fake.text)
+        self.feed()
+        tw.wait_idle()
+        self.assertTrue(self.fake.text.endswith(self.ASK + "".join(
+            f"line {i}\n" for i in range(11, 16))))
+        self.assertEqual(tw._line, 5)
+
+    def test_full_sheet_asks_only_when_more_comes(self):
+        tw = self.printer()
+        tw.submit(b"x\n" * 10)
+        tw.wait_idle()
+        self.assertNotIn("Blatt", self.fake.text)
+        tw.submit(b"more")
+        self.until(lambda: tw._awaiting_paper)
+        self.fake.press(keymap.SPACE)  # the sheet is in already
+        self.fake.press(keymap.SPACE, False)
+        tw.wait_idle()
+        self.assertTrue(self.fake.text.endswith(self.ASK + "\bmore\n"))
+
+    def test_lines_by_hand_and_paper_feed_count(self):
+        tw = self.printer()
+        for _ in range(7):
+            self.fake.press(keymap.RETURN)
+        self.until(lambda: tw._line == 7)
+        self.feed()
+        self.until(lambda: tw._line == 0)
+
+    def test_short_job_is_not_split(self):
+        tw = self.printer()
+        tw.submit(b"a\n" * 4)
+        tw.submit(b"b\n" * 9)
+        self.until(lambda: tw._awaiting_paper)
+        self.assertNotIn("b\n", self.fake.text)
+        self.feed()
+        tw.wait_idle()
+        self.assertTrue(self.fake.text.endswith(self.ASK + "b\n" * 9))
+
+    def test_form_feed(self):
+        tw = self.printer()
+        tw.submit(b"x\n" * 15 + b"\f")  # its own page length, nothing after it
+        tw.wait_idle()
+        self.assertTrue(self.fake.text.endswith("x\n\x0c"))
+        tw.submit(b"one\ftwo")
+        self.until(lambda: tw._awaiting_paper)
+        self.assertNotIn("Blatt", self.fake.text)  # no paper to type on
+        self.feed()
+        tw.wait_idle()
+        self.assertTrue(self.fake.text.endswith("one\x0ctwo\n"))
+
+    def test_quit_and_off(self):
+        tw = self.printer()
+        tw.submit(b"x\n" * 12)
+        self.until(lambda: tw._awaiting_paper)
+        self.code("q")
+        tw.wait_idle()
+        self.assertFalse(tw._awaiting_paper)
+        tw = self.printer(page_lines=0)
+        tw.submit(b"x\n" * 200)
+        tw.wait_idle()
+        self.assertEqual(self.fake.text, "x\n" * 200)
+
+    def test_new_conversation_while_waiting(self):
+        tw = self.start(chat=True, page_lines=10, paper_wait_ms=100,
+                        llm=FakeLLM("Zeile.\n" * 14))
+        self.code("a")
+        self.until(lambda: tw._awaiting_paper)
+        tw._conversation.llm = FakeLLM("Hi.")
+        self.code("s")
+        self.until(lambda: tw._conversation.language == "en" and tw._awaiting_paper)
+        self.feed()
+        self.until(lambda: self.fake.text.endswith(self.ASK + "    Hi.\n\n"))
+        self.assertEqual(self.fake.text.count("Blatt voll"), 1)
+        self.assertEqual(self.fake.text.count("Sheet full"), 0)
 
 
 class SlowLLM(FakeLLM):

@@ -57,6 +57,8 @@ class Config:
     return_gap_per_col_ms: int = 12
     hold_scans: int = 2
     leading_newline: bool = True
+    page_lines: int = 60  # then wait for a new sheet (A4: 60); 0 = never
+    paper_wait_ms: int = 5000  # after Code + Return, until the sheet is in
     simulate: bool = False
     # Morse code on the caps lock LED ("" = silent)
     morse_unit_ms: int = 120
@@ -130,6 +132,13 @@ class Typewriter:
         self._job_quits = 0  # that number for the job being typed
         self._cancel = threading.Event()
         self._code_held = False
+        # the sheet: Code + Return (paper feed) starts a new one
+        self._line = 0  # lines used, by the Pi or on the keyboard
+        self._column = 0
+        self._paper_asked = False  # the request for a new sheet is already typed
+        self._awaiting_paper = False
+        self._spaces = 0  # typed on the keyboard while waiting for paper
+        self._paper_in = 0.0  # time from which the new sheet can be typed on
         self._printing = False
         self._model_loaded = False  # chat: model in memory (loaded at start)
         self._model_lock = threading.Lock()
@@ -161,6 +170,7 @@ class Typewriter:
         self.chatting = False
         if self._decoder:
             self._decoder.reset()
+            self._conversation.reset()
 
     def _put(self, job: str | ChatTurn) -> None:
         self._jobs.put((self._quits, job))
@@ -261,12 +271,14 @@ class Typewriter:
         if down and key == QUIT_KEY and self._code_held:
             self.quit()
             return
+        if down and key in (keymap.RETURN, keymap.SPACE) and not self._printing:
+            self._paper_key(key)
         dec = self._decoder
         if dec is None:
             return
         if down and key in CHAT_KEYS and self._code_held:
             self._start_chat(CHAT_KEYS[key])
-        elif self.chatting and not self._printing:
+        elif self.chatting and not self._printing and not self._awaiting_paper:
             dec.key(down, key)
         elif key in (keymap.SHIFT, keymap.CODE):
             dec.key(down, key)  # keep track of the modifiers anyway
@@ -277,6 +289,8 @@ class Typewriter:
         self.chatting = True
         log.info("conversation started (%s)", language)
         self._decoder.reset()
+        if self._awaiting_paper:
+            self._cancel.set()  # the rest of the old answer
         self._put(ChatTurn("start", language))
 
     def _on_chat_line(self, line: str) -> None:
@@ -338,7 +352,7 @@ class Typewriter:
         self._cancel.clear()
         self._printing = True
         link.set_passthrough(False)
-        column = 0
+        self._column = 0
         # The model is slow: read it in a thread, so the carriage can move
         # back and forth while there is nothing to type yet ("thinking").
         texts: queue.Queue = queue.Queue()
@@ -377,17 +391,8 @@ class Typewriter:
                     break
                 if isinstance(item, Exception):
                     raise item
-                for tap in keymap.taps_for_text(item):
-                    if self._cancelled():
-                        link.cancel()
-                        raise JobCancelled()
-                    if tap.is_return:
-                        gap = cfg.return_gap_ms + cfg.return_gap_per_col_ms * column
-                        column = 0
-                    else:
-                        gap = cfg.key_gap_ms
-                        column += 1
-                    link.tap(tap.keys, gap)
+                self._keep_together(item)
+                self._type(link, keymap.taps_for_text(item))
                 idle_since = time.monotonic()
         finally:
             stopped.set()
@@ -396,6 +401,88 @@ class Typewriter:
                 link.set_passthrough(True)
             except LinkError:
                 pass
+
+    # -- typing, sheet by sheet --------------------------------------------
+    def _type(self, link: Link, taps, own_pages: bool = False) -> None:
+        cfg = self.config
+        limit = 0 if own_pages else cfg.page_lines
+        fed = False  # page feed typed: the next character needs a new sheet
+        for tap in taps:
+            if self._cancelled():
+                link.cancel()
+                raise JobCancelled()
+            if fed or (limit and self._line >= limit):
+                if tap.is_return and not fed:
+                    continue  # no blank lines at the end of a sheet
+                if cfg.page_lines:
+                    self._new_sheet(link, ask=not fed)
+                fed = False
+            if tap.is_return:
+                gap = cfg.return_gap_ms + cfg.return_gap_per_col_ms * self._column
+                self._column = 0
+                self._line += 1
+            else:
+                gap = cfg.key_gap_ms
+                self._column += 1
+            link.tap(tap.keys, gap)
+            if tap.is_return and len(tap.keys) > 1:  # \f
+                self._line = 0
+                fed = True
+
+    def _keep_together(self, text: str) -> None:
+        """A picture or short job that would fit on one sheet, but not on the
+        rest of this one, starts on a new sheet."""
+        lines, limit = text.count("\n"), self.config.page_lines
+        if limit and 8 <= lines <= limit < self._line + lines:
+            self._line = limit
+
+    def _new_sheet(self, link: Link, ask: bool) -> None:
+        """Wait until somebody has put in a new sheet. The keyboard works
+        meanwhile: Code + Return feeds the paper, and typing goes on after it.
+        If the sheet is in already, the space bar goes on at once."""
+        cfg = self.config
+        if ask and not self._paper_asked:
+            language = self._conversation.language if self.chatting else "de"
+            for tap in keymap.taps_for_text(NEW_SHEET_TEXT[language] + "\n"):
+                if self._cancelled():
+                    link.cancel()
+                    raise JobCancelled()
+                link.tap(tap.keys, cfg.return_gap_ms + 70 * cfg.return_gap_per_col_ms
+                         if tap.is_return else cfg.key_gap_ms)
+        self._paper_asked = True
+        self._paper_in = 0.0
+        self._spaces = 0
+        log.info("waiting for a new sheet of paper (Code + Return)")
+        self._awaiting_paper = True
+        self._printing = False
+        link.set_passthrough(True)
+        try:
+            while not self._paper_in or time.monotonic() < self._paper_in or self._code_held:
+                if self._cancelled():
+                    raise JobCancelled()
+                self._stop.wait(0.05)
+        finally:
+            self._awaiting_paper = False
+        self._printing = True
+        link.set_passthrough(False)
+        for _ in range(self._spaces):  # the space bar has moved the carriage
+            link.tap((keymap.CURSOR_LEFT,), cfg.key_gap_ms)
+        self._line = self._column = 0
+        self._paper_asked = False
+        log.info("new sheet")
+
+    def _paper_key(self, key: keymap.Key) -> None:
+        """RETURN or space on the keyboard while the machine is not typing."""
+        now = time.monotonic()
+        if key == keymap.RETURN and self._code_held:
+            self._line, self._paper_asked = 0, False
+            self._spaces = 0  # the carriage returns
+            self._paper_in = now + self.config.paper_wait_ms / 1000
+        elif key == keymap.RETURN:
+            self._line += 1
+        elif self._awaiting_paper and not self._code_held:
+            self._spaces += 1
+            self._paper_in = now + self.config.paper_wait_ms / 5000
 
     # -- printing ----------------------------------------------------------
     def _print(self, text: str) -> None:
@@ -412,18 +499,11 @@ class Typewriter:
         link.set_passthrough(False)
         started = time.monotonic()
         try:
-            column = 0
-            for tap in taps:
-                if self._cancelled():
-                    link.cancel()
-                    raise JobCancelled()
-                if tap.is_return:
-                    gap = cfg.return_gap_ms + cfg.return_gap_per_col_ms * column
-                    column = 0
-                else:
-                    gap = cfg.key_gap_ms
-                    column += 1
-                link.tap(tap.keys, gap)
+            self._column = 0
+            own_pages = "\x0c" in text  # a job with page feeds has its own page length
+            if not own_pages:
+                self._keep_together(text)
+            self._type(link, taps, own_pages)
         finally:
             self._printing = False
             try:
@@ -437,6 +517,10 @@ class Typewriter:
 LOADING_TEXT = {
     "de": "Moment, ich muss erst warm werden. Hol dir so lange einen Kaffee.",
     "en": "One moment, I must first warm up. Kindly fetch yourself a coffee.",
+}
+NEW_SHEET_TEXT = {
+    "de": "(Blatt voll. Neues einlegen, dann Code + Return.)",
+    "en": "(Sheet full. Insert a new one, then press Code + Return.)",
 }
 NO_ANSWER_TEXT = {
     "de": "(Kein Anschluss unter dieser Nummer: das Sprachmodell antwortet nicht.)",
@@ -525,6 +609,8 @@ def parse_args(argv=None) -> Config:
                    help="typewriter scan cycles a key is held (%(default)s)")
     p.add_argument("--no-leading-newline", action="store_true",
                    help="do not start a job with a carriage return")
+    p.add_argument("--page-lines", type=int, default=d.page_lines, metavar="LINES",
+                   help="lines per sheet, then wait for a new one; 0 = never (%(default)s)")
     p.add_argument("--morse-unit", type=int, default=d.morse_unit_ms, metavar="MS",
                    help="length of a Morse dot on the caps lock LED (%(default)s)")
     for event, help_text in (("connect", "after connecting to the Mega"),
@@ -573,7 +659,8 @@ def parse_args(argv=None) -> Config:
     return Config(
         device=a.device, host=a.host, port=a.port, width=a.width, key_gap_ms=a.key_gap,
         return_gap_ms=a.return_gap, return_gap_per_col_ms=a.return_gap_per_col,
-        hold_scans=a.hold_scans, leading_newline=not a.no_leading_newline, simulate=a.simulate,
+        hold_scans=a.hold_scans, leading_newline=not a.no_leading_newline,
+        page_lines=a.page_lines, simulate=a.simulate,
         morse_unit_ms=a.morse_unit, morse_on_connect=a.morse_on_connect,
         morse_on_done=a.morse_on_done, morse_on_cancel=a.morse_on_cancel,
         morse_on_error=a.morse_on_error,
