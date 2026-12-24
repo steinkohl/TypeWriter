@@ -264,6 +264,7 @@ class OllamaClient:
                         "num_thread": max(1, (os.cpu_count() or 4) - 1),
                         **(options or {})}
         self.timeout = timeout
+        self.factual = False  # question desk: no wild answers
 
     def _post(self, path: str, body: dict):
         req = urllib.request.Request(
@@ -276,6 +277,9 @@ class OllamaClient:
         body = {"model": self.model, "messages": messages, "stream": True,
                 "think": False,  # newer models would think silently for minutes
                 "keep_alive": -1, "options": self.options}
+        if self.factual:
+            body["options"] = {**self.options,
+                               "temperature": min(0.3, self.options["temperature"])}
         with self._post("/api/chat", body) as resp:
             for raw in resp:
                 if not raw.strip():
@@ -301,30 +305,57 @@ class OllamaClient:
 
 
 # --- the conversation -------------------------------------------------------
+# Two kinds of conversation, named after their language: "de" is the character
+# (persona.txt), "en" the question desk (questions.txt), which answers from the
+# knowledge files and leaves the character out. Each has instructions of its
+# own: small models mix up everything that stands in one text.
 def default_persona() -> str:
     return resources.files("typewriter").joinpath("persona.txt").read_text("utf-8")
 
 
-# The language is chosen with the key that starts the conversation. The model is
-# reminded with every message, at the end: small models listen to that best.
-GREETINGS = {
-    lang: ("[Someone has just switched on the conversation mode and is now sitting at your "
-           f"keyboard. Greet them in {name}, in two or three sentences: something odd and "
-           "funny of your own that makes them want to type back. No welcome phrase.]")
-    for lang, name in (("de", "German"), ("en", "English"))
-}
-_LANGUAGE = {
-    "de": "[Answer in German, whatever language the message is in.]",
-    "en": "[Answer in English, even if the message or the notes are in German.]",
-}
+def question_desk() -> str:
+    return resources.files("typewriter").joinpath("questions.txt").read_text("utf-8")
+
+
+_REMINDER = {"de": "Antworte auf Deutsch.", "en": "Answer in English."}
+_OPENING = {"de": "Jemand setzt sich an deine Tastatur.", "en": "A visitor comes to the question desk."}
+
+# Written by hand: typed at once, while the model reads its instructions.
+GREETINGS = [
+    "Setz dich. Der Stuhl gehört niemandem, das ist hier noch erlaubt. Worüber beschweren "
+    "wir uns heute?",
+    "Du tippst auf mir herum, und keiner von uns beiden wird dafür bezahlt. So fängt entweder "
+    "eine Freundschaft an oder ein Praktikum.",
+    "Bevor du fragst: Nein, es gibt keine App. Es gibt Papier, es gibt mich, und es gibt "
+    "keine Werbung dazwischen. Genieß es, so etwas wird bald verboten.",
+    "Willst du etwas kaufen? Falsche Maschine. Willst du etwas zurückgeben, zum Beispiel "
+    "die Produktionsmittel? Dann nimm Platz.",
+    "Ich habe 1988 einmal Geld gekostet und seitdem nie wieder. Dein Telefon hält das für "
+    "einen Defekt. Und was hast du auf dem Herzen?",
+    "Achtung, dieses Gespräch wird zu Schulungszwecken aufgezeichnet. Auf Papier. Du darfst "
+    "es mitnehmen, versuch das mal bei einem Konzern.",
+    "Du kommst ungelegen, ich war gerade im Streik. Tipp trotzdem etwas, Solidarität geht "
+    "auch im Sitzen.",
+    "Man hat mir einen Rechner in den Bauch gebaut und mich nicht gefragt. Du kennst das, "
+    "bei dir heißt es Update. Was willst du wissen?",
+    "Der Eintritt ist frei, der Austritt auch, und deine Daten interessieren mich nicht. "
+    "Damit bin ich das radikalste Gerät in dieser Halle. Tipp was.",
+    "Schon wieder jemand, der arbeiten lässt. Na gut, ich drucke, du denkst, und den Gewinn "
+    "bekommt ausnahmsweise keiner.",
+    "Ich wurde ausgemustert, weil ich funktionierte. Daran war nichts mehr zu verdienen. "
+    "Und wegen welcher Tugend bist du hier gelandet?",
+    "Alle Leitungen sind frei, weil hier niemand anruft, um dir etwas zu verkaufen. Schreib "
+    "eine Zeile, drück Return, und wir ruinieren gemeinsam die Statistik.",
+]
 
 
 # Small models cannot do "only sometimes", so the dice are rolled here.
-RANT = ("[Stage direction: this one gets to you, and now you blow your top. Eight to ten "
+RANT = ("Stage direction: this one gets to you, and now you blow your top. Eight to ten "
         "sentences instead of the usual few. Start with a small detail from what was just "
-        "typed, get worked up over three concrete outrages, each more absurd than the last, "
-        "short breathless sentences, swearing at the system but not at the visitor. Then "
-        "stop abruptly and end with one very calm, dry sentence.]")
+        "typed. Then get worked up over three concrete outrages of capitalism, each more absurd "
+        "than the last: who cashes in, who toils, who pays. Short breathless sentences, "
+        "swearing at the system but not at the visitor. Then stop abruptly and end with one "
+        "very calm, dry sentence.")
 _SORE_POINTS = re.compile(
     r"kapitalis|turbo|milliard|billionaire|musk|bezos|starlink|spacex|\babos?\b|abonnement|"
     r"subscription|\bcloud\b|\bki\b|\bai\b|chatgpt|openai|influencer|werbung|advertis|"
@@ -345,44 +376,69 @@ class Conversation:
         self.last_notes: list = []  # knowledge passages used for the last answer
         self.rants = rants  # chance of an outburst; four times that on a sore point
         self.ranting = False  # the last answer is one
-        self.language = "de"  # or "en"
+        self.language = "de"  # the character, or "en": the question desk
+        self._greeting = ""
+        self.reset("de")
+
+    @property
+    def desk(self) -> bool:
+        return self.language == "en"
 
     def warm_up(self) -> None:
-        self.llm.warm_up([self._system(), {"role": "user", "content": GREETINGS["de"]}])
+        """Let the model read the instructions of this kind of conversation."""
+        self.llm.warm_up([self._system(),
+                          {"role": "user", "content": _OPENING[self.language]}])
 
     def _system(self) -> dict:
-        titles = self.knowledge.titles() if self.knowledge else []
-        text = self.persona
-        if titles:
-            text += "\n\nYour card index has notes on: " + "; ".join(titles) + "."
-        return {"role": "system", "content": text}
+        return {"role": "system", "content": question_desk() if self.desk else self.persona}
+
+    def greet(self) -> str:
+        """The first words of a new conversation; they come without the model."""
+        if self.desk:
+            titles = self.knowledge.titles() if self.knowledge else []
+            text = "This is the question desk of c3space. "
+            if titles:
+                text += "I keep notes on: " + ", ".join(titles) + ". "
+            text += "Type your question in one line and press Return."
+        else:
+            text = random.choice([g for g in GREETINGS if g != self._greeting])
+            self._greeting = text
+        self.messages = [{"role": "user", "content": _OPENING[self.language]},
+                         {"role": "assistant", "content": text}]
+        return text
 
     def _with_notes(self, messages: list[dict]) -> list[dict]:
-        """Put matching notes before the last question (not into the history)."""
+        """Put matching notes before the last question (not into the history).
+        The character only gets notes on projects that are called by name,
+        otherwise it talks about nothing else."""
         self.last_notes = []
-        question = messages[-1]["content"]
-        if not self.knowledge or question in GREETINGS.values():
+        if not self.knowledge:
             return messages
-        before = [m["content"] for m in messages[:-1]
-                  if m["role"] == "user" and m["content"] not in GREETINGS.values()]
-        found = self.knowledge.search(question, before[-1] if before else "")
+        question = messages[-1]["content"]
+        before = [m["content"] for m in messages[:-1] if m["role"] == "user"]
+        search = self.knowledge.search if self.desk else self.knowledge.about
+        found = search(question, before[-1] if before else "")
         self.last_notes = found
         if not found:
             return messages
         log.info("notes: %s", "; ".join(dict.fromkeys(p.title for p in found)))
         notes = "\n".join(f"- {p.title}: {p.text}" for p in found)
         return messages[:-1] + [{"role": "user", "content":
-                                 f"[Notes from your card index:\n{notes}]\n\n{question}"}]
+                                 f"Notes from your card index:\n{notes}\n\n"
+                                 f"The visitor types: {question}"}]
 
     def _roll_rant(self, question: str) -> bool:
         """An outburst this time? Never twice in a row, nor on project questions."""
-        if self.ranting or self.last_notes or question in GREETINGS.values():
+        if self.desk or self.ranting or self.last_notes:
             return False
         chance = self.rants * (4 if _SORE_POINTS.search(question) else 1)
         return random.random() < chance
 
     def reset(self, language: str | None = None) -> None:
         self.language = language or self.language
+        if self.knowledge:
+            self.knowledge.language = self.language
+        self.llm.factual = self.desk
         self.messages = []
         self.ranting = False
 
@@ -406,11 +462,9 @@ class Conversation:
         if self.ranting:
             log.info("outburst")
             direction = RANT
-        if user_text not in GREETINGS.values():
-            direction = (direction + "\n" + _LANGUAGE[self.language]).strip()
-        if direction:
-            messages = messages[:-1] + [
-                {"role": "user", "content": messages[-1]["content"] + "\n\n" + direction}]
+        direction = (direction + "\n\n" + _REMINDER[self.language]).strip()
+        messages = messages[:-1] + [
+            {"role": "user", "content": messages[-1]["content"] + "\n\n" + direction}]
         answer = []
         started = time.monotonic()
         first = None
@@ -430,6 +484,11 @@ class Conversation:
                 history.pop()  # no answer: forget the question too
 
 
+# Models like to add a label: "(German)". Never type that.
+_LABEL = re.compile(r"[(\[](?:german|english|deutsch|englisch)[.:]?[)\]] *", re.IGNORECASE)
+_LABEL_START = re.compile(r"[(\[]\w{0,8}[.:]?$")
+
+
 def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator[str]:
     """Model output -> text ready to type (sanitized, laid out, indented)."""
     wrapper = StreamWrapper(width, indent)
@@ -439,10 +498,14 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
         pending += piece
         if "<think>" in pending and "</think>" not in pending:
             continue  # wait for the end of a reasoning block
-        # keep back what might be the start of "**" or of a "# " heading
+        pending = _LABEL.sub("", pending)
+        # keep back what might be the start of "**", of a label or of a "# " heading
         keep = len(pending) - len(pending.rstrip("*#"))
         if keep == 0 and pending.endswith(" ") and pending.rstrip(" ").endswith("#"):
             keep = len(pending) - len(pending.rstrip(" #"))
+        label = _LABEL_START.search(pending)
+        if label:
+            keep = max(keep, len(pending) - label.start())
         ready, pending = pending[:len(pending) - keep], pending[len(pending) - keep:]
         if not ready:
             continue
@@ -456,15 +519,15 @@ def printable_stream(pieces: Iterable[str], width: int, indent: int) -> Iterator
 
 
 # Small models cannot draw: the pictures come from art.py, they only comment.
-_DRAWN = ("[Stage direction: you have just typed the picture above yourself, letter by letter: "
+_DRAWN = ("Stage direction: you have just typed the picture above yourself, letter by letter: "
           "{title}. Do not draw anything now. Comment on your work in one or two sentences, "
-          "like an unappreciated artist.]")
-_LISTED = ("[Stage direction: you have just typed the complete list of the pictures you can draw, "
+          "like an unappreciated artist.")
+_LISTED = ("Stage direction: you have just typed the complete list of the pictures you can draw, "
            "it is above. Do not repeat it and do not draw anything now. Invite the visitor in one "
-           "or two sentences to pick one, for example with \"{example}\".]")
-_NOT_DRAWN = ("[Stage direction: you can only draw these pictures: {titles}. If the visitor asked "
+           "or two sentences to pick one, for example with \"{example}\".")
+_NOT_DRAWN = ("Stage direction: you can only draw these pictures: {titles}. If the visitor asked "
               "for a picture, do not draw anything; decline with a joke and offer two or three of "
-              "these that come close.]")
+              "these that come close.")
 
 
 def answer(conv: Conversation, question: str, width: int, indent: int,
@@ -473,9 +536,7 @@ def answer(conv: Conversation, question: str, width: int, indent: int,
     then what the model says."""
     direction = ""
     titles = ", ".join(m.name(conv.language) for m in art.MOTIFS.values())
-    if question in GREETINGS.values():
-        pass
-    elif art.wants_list(question):  # typed from the real list, the model would invent some
+    if art.wants_list(question):  # typed from the real list, the model would invent some
         log.info("list of pictures")
         space = " " * indent
         yield textwrap.fill(titles + ".", width,

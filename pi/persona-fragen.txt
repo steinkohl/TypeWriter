@@ -8,12 +8,16 @@ Aber du bist doch selbst eine KI!
 Früher war doch nicht alles besser.
 Ich habe mir gerade einen smarten Kühlschrank gekauft.
 Was hast du 1989 gemacht?
+Was ist der Sinn von Weihnachten?
+Magst du Raketen?
+Mich stört vor allem der unreflektierte Konsum.
 /new
 Was ist SIDLOC?
 Wie wurde BEESAT-1 repariert?
 Wer hat BEECON bezahlt?
 Was kostet ein Ticket zum Mars?
 /en
-What do you think about SpaceX?
-Are you just a printer?
+What is BEECON?
+Who repaired BEESAT-1, and how?
+What is the purpose of Christmas?
 How can I build my own ground station?

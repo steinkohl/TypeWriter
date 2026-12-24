@@ -416,16 +416,19 @@ class ChatTest(unittest.TestCase):
                 fake.press(keymap.BASE[ch])
             fake.press(keymap.RETURN)
             for _ in range(300):
-                if len(llm.calls) == 2 and fake.text.count("Ja\n\n") == 2:
+                if fake.text.endswith("Ja\n\n"):
                     break
                 threading.Event().wait(0.02)
             tw.wait_idle()
             self.assertTrue(tw.chatting)
-            self.assertEqual(llm.calls[0][-1]["content"], chat_module().GREETINGS["de"])
-            self.assertTrue(llm.calls[1][-1]["content"].startswith("hi\n\n[Answer in German"))
+            self.assertEqual(len(llm.calls), 1)  # the greeting comes without the model
+            greeting = tw._conversation.messages[1]["content"]
+            self.assertIn(greeting, chat_module().GREETINGS)
+            self.assertIn(greeting[:20], fake.text)
+            self.assertEqual(llm.calls[0][-1]["content"], "hi\n\nAntworte auf Deutsch.")
             self.assertEqual(tw._conversation.messages[2], {"role": "user", "content": "hi"})
-            self.assertEqual(llm.calls[1][0]["role"], "system")
-            self.assertEqual(fake.text.count("    Früher war mehr Farbband. Ja\n\n"), 2)
+            self.assertEqual(llm.calls[0][0]["role"], "system")
+            self.assertEqual(fake.text.count("    Früher war mehr Farbband. Ja\n\n"), 1)
             self.assertTrue(fake.passthrough)
         finally:
             tw.stop()
@@ -455,6 +458,11 @@ class CodeKeysTest(unittest.TestCase):
         for k, down in ((keymap.CODE, True), (key, True), (key, False), (keymap.CODE, False)):
             self.fake.press(k, down)
 
+    def line(self, text):
+        for ch in text:
+            self.fake.press(keymap.BASE[ch])
+        self.fake.press(keymap.RETURN)
+
     def until(self, condition):
         for _ in range(250):
             if condition():
@@ -466,17 +474,21 @@ class CodeKeysTest(unittest.TestCase):
         llm = FakeLLM("Hi.")
         tw = self.start(llm)
         self.code("s")
+        self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
+        self.line("ja")
         self.until(lambda: self.fake.text.count("Hi.\n\n") == 1)
-        self.assertIn("in English", llm.calls[0][-1]["content"])
-        for ch in "ja":
-            self.fake.press(keymap.BASE[ch])
-        self.fake.press(keymap.RETURN)
-        self.until(lambda: self.fake.text.count("Hi.\n\n") == 2)
-        self.assertIn("ja\n\n[Answer in English", llm.calls[1][-1]["content"])
+        self.assertEqual(llm.calls[0][-1]["content"], "ja\n\nAnswer in English.")
+        self.assertIn("question desk", llm.calls[0][0]["content"])
+        self.assertTrue(llm.factual)
+        before = len(self.fake.text)
         self.code("a")
-        self.until(lambda: self.fake.text.count("Hi.\n\n") == 3)
-        self.assertIn("in German", llm.calls[2][-1]["content"])
-        self.assertEqual(len(llm.calls[2]), 2)  # the old conversation is forgotten
+        self.until(lambda: len(self.fake.text) > before + 30 and self.fake.text.endswith("\n\n"))
+        self.line("ja")
+        self.until(lambda: self.fake.text.count("Hi.\n\n") == 2)
+        self.assertIn("auf Deutsch", llm.calls[1][-1]["content"])
+        self.assertIn("anti-capitalist", llm.calls[1][0]["content"])
+        self.assertFalse(llm.factual)
+        self.assertEqual(len(llm.calls[1]), 4)  # the old conversation is forgotten
         self.code(" ")  # the machine's own fixed space: nothing of ours
         self.assertTrue(tw.chatting)
 
@@ -494,6 +506,8 @@ class CodeKeysTest(unittest.TestCase):
         llm = Endless()
         tw = self.start(llm)
         self.code("a")
+        self.until(lambda: self.fake.text.endswith("\n\n") and self.fake.passthrough)
+        self.line("na")
         self.until(lambda: "bla" in self.fake.text)
         tw.submit(b"queued print job")
         tw._on_chat_line("queued question")
@@ -507,7 +521,7 @@ class CodeKeysTest(unittest.TestCase):
         self.until(lambda: "afterwards\n" in self.fake.text)
         tw._conversation.llm = FakeLLM("Hi.")
         self.code("s")
-        self.until(lambda: self.fake.text.endswith("Hi.\n\n"))
+        self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
         self.assertEqual(len(tw._conversation.messages), 2)  # nothing of the old answer
 
     def test_quit_without_chat(self):
@@ -612,12 +626,14 @@ class NewSheetTest(CodeKeysTest):
         tw = self.start(chat=True, page_lines=10,
                         llm=FakeLLM("Zeile.\n" * 14))
         self.code("a")
+        self.until(lambda: self.fake.text.endswith("\n\n") and self.fake.passthrough)
+        tw._on_chat_line("na")
         self.until(lambda: tw._awaiting_paper)
         tw._conversation.llm = FakeLLM("Hi.")
         self.code("s")
         self.until(lambda: tw._conversation.language == "en" and tw._awaiting_paper)
         self.feed()
-        self.until(lambda: self.fake.text.endswith(self.ASK + "    Hi.\n\n"))
+        self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
         self.assertEqual(self.fake.text.count("Blatt voll"), 1)
         self.assertEqual(self.fake.text.count("Sheet full"), 0)
 
@@ -637,6 +653,9 @@ class WiggleTest(unittest.TestCase):
         worker = threading.Thread(target=tw.run, daemon=True)
         worker.start()
         try:
+            threading.Event().wait(0.1)
+            tw.wait_idle()
+            tw._on_chat_line("na")
             for _ in range(300):
                 if fake.text.endswith("Ja\n\n"):
                     break
@@ -663,8 +682,11 @@ class ModelLoadingTest(unittest.TestCase):
         try:
             tw._start_chat("de")
             tw.wait_idle()
-            self.assertEqual(llm.loaded, 1)
-            self.assertEqual(fake.text, "\n    Hi.\n\n")
+            self.assertEqual(llm.calls, [])
+            tw._on_chat_line("na")
+            tw.wait_idle()
+            self.assertNotIn("warm werden", fake.text)
+            self.assertTrue(fake.text.endswith("\n\n    Hi.\n\n"))
         finally:
             tw._stop.set()
             worker.join(5)
@@ -680,14 +702,18 @@ class ModelLoadingTest(unittest.TestCase):
             self.assertEqual(llm.loaded, 0)
             tw._start_chat("de")
             tw.wait_idle()
+            self.assertEqual(llm.loaded, 0)
+            tw._on_chat_line("na")
+            tw.wait_idle()
             self.assertEqual(llm.loaded, 1)
-            self.assertTrue(fake.text.startswith(
-                "\nMoment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
-                "\n\n    Hi.\n\n"), fake.text)
+            self.assertTrue(fake.text.endswith(
+                "\n\nMoment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
+                "\n    Hi.\n\n"), fake.text)
             tw.quit()
             tw._start_chat("en")
+            tw._on_chat_line("na")
             tw.wait_idle()
-            self.assertEqual(llm.loaded, 1)  # stays loaded
+            self.assertNotIn("One moment", fake.text)  # stays loaded
             self.assertEqual(fake.text.count("warm werden"), 1)
         finally:
             tw._stop.set()
@@ -740,13 +766,41 @@ class KnowledgeTest(unittest.TestCase):
         from typewriter import chat
         llm = FakeLLM("Ja.")
         conv = chat.Conversation(llm, "P", knowledge=self.kb)
-        list(conv.reply(chat.GREETINGS["de"]))
-        self.assertNotIn("Notes", llm.calls[0][-1]["content"])
-        list(conv.reply("Was ist die Rakete?"))
+        conv.greet()
+        list(conv.reply("Was ist die Rakete?"))  # the character: no guessing
+        self.assertNotIn("Zucker", llm.calls[0][-1]["content"])
+        list(conv.reply("Was ist die Rakete Erna?"))
         self.assertIn("Zucker", llm.calls[1][-1]["content"])
-        self.assertIn("]\n\nWas ist die Rakete?\n\n[Answer in German", llm.calls[1][-1]["content"])
-        self.assertIn("Rakete Erna", llm.calls[1][0]["content"])
+        self.assertNotIn("Erna", llm.calls[1][0]["content"])
+        conv.reset("en")
+        self.assertIn("Rakete Erna", conv.greet())
+        list(conv.reply("Was ist die Rakete?"))
+        self.assertIn("Zucker", llm.calls[2][-1]["content"])
         self.assertNotIn("Zucker", str(conv.messages))
+
+    def test_delivered_files(self):
+        from typewriter.knowledge import Knowledge
+        folder = Path(__file__).parent.parent / "knowledge"
+        kb = Knowledge(folder)
+        for text in ("Ist es nicht mehr die bloße Zelebration des Kapitalismus?",
+                     "Mich stört weniger die uninnovative arbeit als der unreflektierte Konsum.",
+                     "Magst du Raketen?", "Wie ist mein WLAN?", "Ich habe 100 Euro."):
+            self.assertEqual(kb.about(text), [], text)
+        for text, title in (("Was ist BEECON?", "BEECON"), ("Wer ist PistonMiner?", "BEESAT-1 Hack"),
+                            ("was macht satnogs", "SatNOGS"), ("Welche Projekte gibt es?", "c3space")):
+            self.assertEqual(kb.about(text)[0].title, title)
+        self.assertEqual(kb.about("Und wer baut das?", "Was ist SIDLOC?")[0].title, "SIDLOC")
+        german = {p.name for p in folder.glob("[!_]*.md")}
+        self.assertEqual({p.name for p in (folder / "en").iterdir()}, german)
+        kb.language = "en"
+        self.assertIn("not an amateur radio project", kb.search("What is BEECON?")[0].text)
+
+    def test_labels_are_not_typed(self):
+        from typewriter import chat
+        for text in ("(German) Na gut.", "[English] Na gut.", "Na gut. (German)"):
+            for pieces in ([text], list(text)):
+                self.assertEqual("".join(chat.printable_stream(pieces, 70, 0)).strip(), "Na gut.")
+        self.assertIn("(ja)", "".join(chat.printable_stream(list("Na (ja) gut"), 70, 0)))
 
 
 class ArtTest(unittest.TestCase):
@@ -865,7 +919,9 @@ class RantTest(unittest.TestCase):
             self.assertTrue(self.ask(conv, "Na?", rant=True))
         with mock.patch("typewriter.chat.random.random", return_value=0.0):
             conv.reset()
-            self.assertFalse(self.ask(conv, chat.GREETINGS["de"]))
+            conv.reset("en")
+            self.assertFalse(self.ask(conv, "Na?"))  # not at the question desk
+            conv.reset("de")
             self.assertTrue(self.ask(conv, "Na?"))
         self.assertNotIn("Stage direction", str(conv.messages))
         never = chat.Conversation(FakeLLM("Ja."), "P")

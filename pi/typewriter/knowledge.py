@@ -12,7 +12,9 @@ to a file for words that people may use but the text does not contain (below
 a ``## heading`` it counts for that section only).
 
 Files are read again for every question, so edits work without a restart.
-Files starting with ``_`` are ignored. Try a search without the typewriter:
+Files starting with ``_`` are ignored. The subfolder ``en`` holds English
+versions under the same file names for the question mode; a file without one
+is used in German there. Files that only exist in ``en`` are not used. Try a search without the typewriter:
 
     python -m typewriter.knowledge "Was macht ihr mit Satelliten?"
 """
@@ -92,6 +94,7 @@ class Passage:
     words: set[str] = field(default_factory=set)  # of the passage itself
     subject: set[str] = field(default_factory=set)  # of the title and keywords
     first: bool = False  # the introduction of its file
+    names: set[str] = field(default_factory=set)  # words that can only mean this subject
 
 
 def split_file(text: str, name: str) -> list[Passage]:
@@ -122,7 +125,9 @@ def split_file(text: str, name: str) -> list[Passage]:
             para.append(line)
     end_paragraph()
 
-    subject = _words(title + " " + keywords.pop("", ""))
+    about = title + " " + keywords.pop("", "")
+    subject = _words(about)
+    names = {_fold(n) for n in _NAME.findall(about) if not n.isdigit()} - _NO_NAMES
     passages: list[Passage] = []
     last = None
     for section, paragraph in blocks:
@@ -136,7 +141,7 @@ def split_file(text: str, name: str) -> list[Passage]:
             last = section
     for i, p in enumerate(passages):
         p.words |= _words(p.text)
-        p.subject, p.first = subject, i == 0
+        p.subject, p.first, p.names = subject, i == 0, names
     return passages
 
 
@@ -150,9 +155,17 @@ def _cut(paragraph: str) -> list[str]:
     return out
 
 
+# Words that name a project: capitals or digits inside, like SatNOGS or 40C3 ...
+_NAME = re.compile(r"\b(?=\w{3})\w*(?:\d|\w[A-Z])\w*\b")
+# ... but not these, they are talked about without meaning one.
+_NO_NAMES = {"wlan", "uhf", "iss", "llm", "ccc", "usb", "sdr", "oscar"}
+_OVERVIEW = re.compile(r"\b(?:projekten?|projects|assembly)\b", re.IGNORECASE)
+
+
 class Knowledge:
     def __init__(self, folder: str | Path):
         self.folder = Path(folder)
+        self.language = "de"
 
     def passages(self) -> list[Passage]:
         out: list[Passage] = []
@@ -161,6 +174,9 @@ class Knowledge:
         for path in sorted(self.folder.iterdir()):
             if path.suffix.lower() not in (".md", ".txt") or path.name.startswith(("_", ".")):
                 continue
+            translated = self.folder / self.language / path.name
+            if translated.is_file():
+                path = translated
             try:
                 out += split_file(path.read_text("utf-8"), path.stem)
             except (OSError, UnicodeDecodeError) as exc:
@@ -169,6 +185,32 @@ class Knowledge:
 
     def titles(self) -> list[str]:
         return list(dict.fromkeys(p.title for p in self.passages()))[:MAX_TITLES]
+
+    def named(self, question: str) -> set[str]:
+        """Titles of the subjects that the question calls by name. Unlike
+        search() this does not guess: small talk finds nothing."""
+        asked = re.findall(r"[a-z0-9]+", _fold(question))
+        text = " " + " ".join(asked) + " "
+        found = set()
+        for p in self.passages():
+            if any(name in asked for name in p.names) or f" {_fold(p.title)} " in text:
+                found.add(p.title)
+            elif p.title == "c3space" and _OVERVIEW.search(question):
+                found.add(p.title)
+        return found
+
+    def about(self, question: str, previous: str = "", count: int = 2) -> list[Passage]:
+        """The best passages on the subjects called by name, if there are any.
+        A short follow-up question means the subject of the one before."""
+        named = self.named(question)
+        if not named and question.rstrip().endswith("?") and len(_words(question)) <= 2:
+            named = self.named(previous)
+        if not named:
+            return []
+        found = [p for p in self.search(question, previous, 1000) if p.title in named]
+        texts = {p.text for p in found}
+        found += [p for p in self.passages() if p.title in named and p.text not in texts]
+        return found[:count]
 
     def search(self, question: str, previous: str = "", count: int = 3) -> list[Passage]:
         """The passages that fit the question best, best first. ``previous``

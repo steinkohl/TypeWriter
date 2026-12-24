@@ -256,10 +256,11 @@ types the list.
 
 ## Talking to the typewriter (local LLM)
 
-With `--chat` the typewriter gets a personality: an old, stubborn machine that
-is sick of everything new, left-wing, a space nerd who wants spaceflight to serve
-the common good, and hostile to AI (to the language model in its own belly, too). It answers in poetic, dry German or in English. It runs
-entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
+With `--chat` the typewriter talks, in two ways. **Code + A** wakes the character:
+an old, stubborn, anti-capitalist machine that is sick of everything new, wants
+spaceflight to serve the common good and is hostile to AI (to the language model
+in its own belly, too). It speaks poetic, dry German. **Code + S** opens the
+question desk: factual answers in English about the projects. Both run entirely on the Pi with [Ollama](https://ollama.com); nothing leaves the house.
 
 ```bash
 cd pi && sudo ./install-llm.sh            # Ollama + gemma4:e2b-it-qat (about 4.3 GB)
@@ -269,13 +270,14 @@ The script also adds `--chat` to `TYPEWRITERD_OPTS` in `/etc/default/typewriterd
 typewriterd and Ollama start with the Pi, and typewriterd loads the model in
 the background (a few minutes on a Pi 5), without typing anything: there may
 be no paper in the machine. Code + A (or S) starts the conversation and
-the typewriter greets you. If the model is still
-loading, it first types a line and moves the carriage back and forth until
-the model is ready.
+the typewriter greets you at once. If the model is still loading when you type
+your first line, it asks for patience and moves the carriage back and forth
+until the model is ready.
 
-- **Code + A** starts a conversation in German, **Code + S** one in English;
-  the typewriter greets you and keeps to that language. Pressed again, they
-  start a new conversation, e.g. for the next visitor.
+- **Code + A** starts a conversation with the character in German, **Code + S**
+  the question desk in English. The greetings are fixed texts (`GREETINGS` in
+  `pi/typewriter/chat.py`). Pressed again, they start a new conversation, e.g.
+  for the next visitor.
 - **Code + Q** stops everything at once: the answer, all queued print jobs and
   the conversation. Then it is an ordinary typewriter again. It also works
   for print jobs without `--chat`. These three combinations have no function
@@ -286,11 +288,13 @@ the model is ready.
   locked meanwhile; **Code** alone interrupts the answer, and the conversation
   goes on.
 - The personality is `pi/typewriter/persona.txt`; `--chat-persona FILE` uses
-  your own. It also tells the model to answer briefly and without Markdown
+  your own. The question desk has its own instructions, `questions.txt` next to
+  it. The persona also tells the model to answer briefly and without Markdown
   or emoji; anything the daisy wheel does not have is replaced or dropped.
 - Now and then it blows its top and rants for eight to ten sentences:
   `--chat-rants CHANCE` (default 0.1, four times that when capitalism, AI,
-  subscriptions etc. come up, never on questions about the projects).
+  subscriptions etc. come up, never on questions about the projects nor at the
+  question desk).
 - To work on the personality without wasting paper, talk to it in a terminal
   (also over ssh): `typewriter-chat --persona ~/persona.txt`. The file is
   created from the current persona and read again for every question; `/help`
@@ -299,9 +303,12 @@ the model is ready.
   When you like it, copy it to `/etc/typewriter/persona.txt`, which replaces
   the built-in one, and restart typewriterd.
 - What it knows about your projects is in `/etc/typewriter/knowledge/`: one
-  text file (`.md` or `.txt`) per project, see `_vorlage.md` there. For each
-  question the best matching passages are given to the model. Edits work at
-  once. `install.sh` copies the files from `pi/knowledge/` there, but never
+  text file (`.md` or `.txt`) per project, see `_vorlage.md` there. At the
+  question desk the best matching passages are given to the model for each
+  question. The character gets them only when a project is called by its name.
+  The subfolder `en/` has English versions under the same file names for the
+  question desk; without one the German file is used. So change both, or
+  delete the English one. Edits work at once. `install.sh` copies the files from `pi/knowledge/` there, but never
   overwrites yours. The search finds words, not meanings: put other words
   people may use (also English ones) into the `Stichworte:` line. To see what
   a question finds:

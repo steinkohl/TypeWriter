@@ -16,8 +16,9 @@ Sheets are put in by hand. When one is full, typewriterd waits until Code + N
 says that a new one is in place.
 
 With ``--chat`` the typewriter can also talk (see chat.py): Code + A starts a
-conversation in German, Code + S one in English. Then every line typed on the
-keyboard is answered by a local LLM.
+conversation in German with a grumpy character, Code + S the question desk in
+English, which knows the projects. Then every line typed on the keyboard is
+answered by a local LLM.
 """
 
 from __future__ import annotations
@@ -318,37 +319,50 @@ class Typewriter:
             self._model_loaded = True
             log.info("language model loaded after %.0f s", time.monotonic() - started)
 
+    def _read_instructions(self) -> None:
+        """While the greeting is typed, the model reads the instructions for
+        this kind of conversation, so the first answer comes sooner."""
+        def read():
+            try:
+                self._conversation.warm_up()
+            except (OSError, RuntimeError, ValueError) as exc:
+                log.debug("warm-up failed: %s", exc)
+        if self._model_loaded:
+            threading.Thread(target=read, name="llm-warm-up", daemon=True).start()
+
     def _wait_for_model(self) -> None:
-        """A conversation starts while the model is still loading: type a line,
+        """The first question comes while the model is still loading: type a line,
         then move the carriage until it is ready."""
         def load():
             self.ensure_model()
             yield from ()
-        self._type_stream(load(), before="\n" + LOADING_TEXT[self._conversation.language], after="\n")
+        self._type_stream(load(), before=LOADING_TEXT[self._conversation.language],
+                          after="\n")
 
     def _chat_turn(self, turn: ChatTurn) -> None:
         conv = self._conversation
         if turn.kind == "start":
             conv.reset(turn.text)
-        if turn.kind == "start" and not self._model_loaded:
+            self._read_instructions()
+            self._type_stream(
+                chat.printable_stream([conv.greet()], self.config.width, self.config.chat_indent),
+                before="\n", after="\n\n")
+            return
+        if not self._model_loaded:
             try:
                 self._wait_for_model()
             except (OSError, RuntimeError, ValueError) as exc:
                 log.error("language model did not load: %s", exc)
                 self._type_stream(iter([NO_ANSWER_TEXT[conv.language]]), after="\n\n")
                 return
-        if turn.kind == "start":
-            prompt, before = chat.GREETINGS[conv.language], "\n"
-        else:
-            prompt, before = turn.text, ""
         cfg = self.config
         try:
-            pieces = chat.answer(conv, prompt, cfg.width, cfg.chat_indent)
-            self._type_stream(pieces, before=before, after="\n\n")
+            pieces = chat.answer(conv, turn.text, cfg.width, cfg.chat_indent)
+            self._type_stream(pieces, after="\n\n")
         except (OSError, RuntimeError, ValueError) as exc:  # LLM not reachable etc.
             log.error("no answer from the language model: %s", exc)
             self._type_stream(iter([" " * cfg.chat_indent + NO_ANSWER_TEXT[conv.language]]),
-                              before=before, after="\n\n")
+                              after="\n\n")
 
     def _type_stream(self, pieces, before: str = "", after: str = "") -> None:
         """Type text as it arrives (keyboard locked meanwhile, Code cancels)."""
@@ -613,7 +627,8 @@ def parse_args(argv=None) -> Config:
                        help=f"Morse this on the LED {help_text} ('%(default)s', '' = off)")
     g = p.add_argument_group("conversation mode (local LLM)")
     g.add_argument("--chat", action="store_true",
-                   help="Code + A starts a conversation in German, Code + S in English, "
+                   help="Code + A starts a conversation in German, Code + S the question desk "
+                        "in English, "
                         "Code + Q ends it")
     g.add_argument("--chat-start-on", action="store_true", help="start in conversation mode")
     g.add_argument("--chat-url", default=d.chat_url, help="Ollama server (%(default)s)")
