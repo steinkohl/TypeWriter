@@ -16,8 +16,8 @@ Sheets are put in by hand. When one is full, typewriterd waits until Code + N
 says that a new one is in place.
 
 With ``--chat`` the typewriter can also talk (see chat.py): Code + A starts a
-conversation in German with a grumpy character, Code + S the question desk in
-English, which knows the projects. Then every line typed on the keyboard is
+conversation with a grumpy character in German, Code + S one in English, and
+Code + F opens the question desk (in English), which knows the projects. Then every line typed on the keyboard is
 answered by a local LLM.
 """
 
@@ -31,6 +31,7 @@ import socketserver
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import keymap
 from .link import Link, LinkError
@@ -43,7 +44,8 @@ MAX_JOB_BYTES = 1 << 20
 PERSONA_FILE = "/etc/typewriter/persona.txt"  # used instead of the built-in one if it exists
 
 # Together with Code; these have no function on the KX-R191 (manual, 4-1).
-CHAT_KEYS: dict[keymap.Key, str] = {keymap.BASE["a"]: "de", keymap.BASE["s"]: "en"}
+CHAT_KEYS: dict[keymap.Key, str] = {keymap.BASE["a"]: "de", keymap.BASE["s"]: "en",
+                                    keymap.BASE["f"]: "desk"}  # chat.MODES
 QUIT_KEY: keymap.Key = keymap.BASE["q"]
 SHEET_KEY: keymap.Key = keymap.BASE["n"]
 
@@ -111,6 +113,13 @@ def load_persona(config: Config) -> str:
         return f.read()
 
 
+def load_english_persona(german: str | Path) -> str | None:
+    """persona-en.txt next to a persona.txt of your own; None = the built-in one."""
+    path = Path(german)
+    path = path.with_name(path.stem + "-en" + path.suffix)
+    return path.read_text("utf-8") if str(german) and path.is_file() else None
+
+
 def make_conversation(config: Config, llm=None) -> chat.Conversation:
     if llm is None:
         options = {"num_ctx": config.chat_ctx, "temperature": config.chat_temperature}
@@ -120,7 +129,8 @@ def make_conversation(config: Config, llm=None) -> chat.Conversation:
     return chat.Conversation(
         llm, load_persona(config), config.chat_history,
         knowledge.Knowledge(config.chat_knowledge) if config.chat_knowledge else None,
-        rants=config.chat_rants)
+        rants=config.chat_rants,
+        persona_en=load_english_persona(persona_path(config) or PERSONA_FILE))
 
 
 class Typewriter:
@@ -292,14 +302,14 @@ class Typewriter:
             dec.key(down, key)  # keep track of the modifiers anyway
 
     # -- conversation ------------------------------------------------------
-    def _start_chat(self, language: str) -> None:
+    def _start_chat(self, mode: str) -> None:
         """A new conversation, also in the middle of another one."""
         self.chatting = True
-        log.info("conversation started (%s)", language)
+        log.info("conversation started (%s)", mode)
         self._decoder.reset()
         if self._awaiting_paper:
             self._cancel.set()  # the rest of the old answer
-        self._put(ChatTurn("start", language))
+        self._put(ChatTurn("start", mode))
 
     def _on_chat_line(self, line: str) -> None:
         if line.strip():
@@ -627,8 +637,8 @@ def parse_args(argv=None) -> Config:
                        help=f"Morse this on the LED {help_text} ('%(default)s', '' = off)")
     g = p.add_argument_group("conversation mode (local LLM)")
     g.add_argument("--chat", action="store_true",
-                   help="Code + A starts a conversation in German, Code + S the question desk "
-                        "in English, "
+                   help="Code + A starts a conversation in German, Code + S one in English, "
+                        "Code + F the question desk, "
                         "Code + Q ends it")
     g.add_argument("--chat-start-on", action="store_true", help="start in conversation mode")
     g.add_argument("--chat-url", default=d.chat_url, help="Ollama server (%(default)s)")

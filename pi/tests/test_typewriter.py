@@ -424,7 +424,7 @@ class ChatTest(unittest.TestCase):
             self.assertTrue(tw.chatting)
             self.assertEqual(len(llm.calls), 1)  # the greeting comes without the model
             greeting = tw._conversation.messages[1]["content"]
-            self.assertIn(greeting, chat_module().GREETINGS)
+            self.assertIn(greeting, chat_module().GREETINGS["de"])
             self.assertIn(greeting[:20], fake.text)
             self.assertEqual(llm.calls[0][-1]["content"], "hi\n\nAntworte auf Deutsch.")
             self.assertEqual(tw._conversation.messages[2], {"role": "user", "content": "hi"})
@@ -474,7 +474,7 @@ class CodeKeysTest(unittest.TestCase):
     def test_languages_and_restart(self):
         llm = FakeLLM("Hi.")
         tw = self.start(llm)
-        self.code("s")
+        self.code("f")
         self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
         self.line("ja")
         self.until(lambda: self.fake.text.count("Hi.\n\n") == 1)
@@ -490,6 +490,15 @@ class CodeKeysTest(unittest.TestCase):
         self.assertIn("anti-capitalist", llm.calls[1][0]["content"])
         self.assertFalse(llm.factual)
         self.assertEqual(len(llm.calls[1]), 4)  # the old conversation is forgotten
+        self.code("s")
+        self.until(lambda: tw._conversation.mode == "en" and len(tw._conversation.messages) == 2
+                   and self.fake.text.endswith("\n\n") and self.fake.passthrough)
+        self.assertIn(tw._conversation.messages[1]["content"], chat_module().GREETINGS["en"])
+        self.line("ja")
+        self.until(lambda: self.fake.text.count("Hi.\n\n") == 3)
+        self.assertEqual(llm.calls[2][-1]["content"], "ja\n\nAnswer in English.")
+        self.assertIn("You always answer in English", llm.calls[2][0]["content"])
+        self.assertFalse(llm.factual)
         self.code(" ")  # the machine's own fixed space: nothing of ours
         self.assertTrue(tw.chatting)
 
@@ -521,7 +530,7 @@ class CodeKeysTest(unittest.TestCase):
         tw.submit(b"afterwards")  # printing still works
         self.until(lambda: "afterwards\n" in self.fake.text)
         tw._conversation.llm = FakeLLM("Hi.")
-        self.code("s")
+        self.code("f")
         self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
         self.assertEqual(len(tw._conversation.messages), 2)  # nothing of the old answer
 
@@ -631,7 +640,7 @@ class NewSheetTest(CodeKeysTest):
         tw._on_chat_line("na")
         self.until(lambda: tw._awaiting_paper)
         tw._conversation.llm = FakeLLM("Hi.")
-        self.code("s")
+        self.code("f")
         self.until(lambda: tw._conversation.language == "en" and tw._awaiting_paper)
         self.feed()
         self.until(lambda: self.fake.text.endswith("press Return.\n\n"))
@@ -711,7 +720,7 @@ class ModelLoadingTest(unittest.TestCase):
                 "\n\nMoment, ich muss erst warm werden. Hol dir so lange einen Kaffee."
                 "\n    Hi.\n\n"), fake.text)
             tw.quit()
-            tw._start_chat("en")
+            tw._start_chat("desk")
             tw._on_chat_line("na")
             tw.wait_idle()
             self.assertNotIn("One moment", fake.text)  # stays loaded
@@ -773,7 +782,7 @@ class KnowledgeTest(unittest.TestCase):
         list(conv.reply("Was ist die Rakete Erna?"))
         self.assertIn("Zucker", llm.calls[1][-1]["content"])
         self.assertNotIn("Erna", llm.calls[1][0]["content"])
-        conv.reset("en")
+        conv.reset("desk")
         self.assertIn("Rakete Erna", conv.greet())
         list(conv.reply("Was ist die Rakete?"))
         self.assertIn("Zucker", llm.calls[2][-1]["content"])
@@ -881,7 +890,7 @@ class ArtTest(unittest.TestCase):
         from typewriter import chat
         llm = FakeLLM("Such dir was aus.")
         conv = chat.Conversation(llm, "P")
-        conv.reset("en")
+        conv.reset("desk")
         out = "".join(chat.answer(conv, "What can you draw?", 70, 4))
         self.assertIn("a rocket, a satellite", " ".join(out.split()))
         self.assertIn("Draw me a rocket", llm.calls.pop()[-1]["content"])
@@ -920,7 +929,7 @@ class RantTest(unittest.TestCase):
             self.assertTrue(self.ask(conv, "Na?", rant=True))
         with mock.patch("typewriter.chat.random.random", return_value=0.0):
             conv.reset()
-            conv.reset("en")
+            conv.reset("desk")
             self.assertFalse(self.ask(conv, "Na?"))  # not at the question desk
             conv.reset("de")
             self.assertTrue(self.ask(conv, "Na?"))
@@ -959,6 +968,14 @@ class SimulatorTest(unittest.TestCase):
         self.sim.run(["/quit", "never asked"])
         self.assertEqual(self.llm.calls[2][0]["content"], "P2")  # edits work at once
         self.assertEqual(len(self.llm.calls), 3)
+
+    def test_three_modes_and_own_english_persona(self):
+        self.sim.run(["/en", "Hi"])
+        self.assertIn("always answer in English", self.llm.calls[-1][0]["content"])
+        (self.dir / "persona-en.txt").write_text("E1", "utf-8")
+        self.sim.run(["Hi", "/desk", "Hi", "/de", "Hi"])
+        self.assertEqual([c[0]["content"][:7] for c in self.llm.calls[1:]], ["E1", "You are", "P1"])
+        self.assertIn("question desk", self.out.getvalue())
 
     def test_daemon_options(self):
         conf = self.dir / "conf"

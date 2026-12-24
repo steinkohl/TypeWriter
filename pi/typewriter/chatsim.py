@@ -24,8 +24,9 @@ HELP = """\
 /again       ask the last question again (another roll of the dice)
 /rant        ask the last question again and get an outburst
 /new         forget the conversation, like switching the mode off and on
-/de, /en     the character in German (Code + A), the question desk (Code + S)
-/edit        edit the persona file ($EDITOR, otherwise nano)
+/de, /en     the character in German (Code + A) or English (Code + S)
+/desk        the question desk (Code + F)
+/edit        edit the (German) persona file ($EDITOR, otherwise nano)
 /temp 1.0    temperature: higher = wilder, lower = more predictable
 /notes       show or hide the notes from the knowledge folder
 /quit        leave (also Ctrl-D); Ctrl-C stops an answer"""
@@ -62,6 +63,8 @@ class Simulator:
         conv = self.conversation
         if self.persona_file:
             conv.persona = self.persona_file.read_text("utf-8")
+            conv.persona_en = (daemon.load_english_persona(self.persona_file)
+                               or chat.default_persona("en"))
         self.last = question
         started = time.monotonic()
         first = None
@@ -98,7 +101,7 @@ class Simulator:
         options = self.conversation.llm.options
         if name == "/quit":
             return False
-        if name in ("/de", "/en"):
+        if name[1:] in chat.MODES:
             self.conversation.reset(name[1:])
             self.greet()
         elif name == "/new":

@@ -17,7 +17,10 @@ Wie wurde BEESAT-1 repariert?
 Wer hat BEECON bezahlt?
 Was kostet ein Ticket zum Mars?
 /en
+Who are you?
+What is the purpose of Christmas?
+AI is really useful, though.
+/desk
 What is BEECON?
 Who repaired BEESAT-1, and how?
-What is the purpose of Christmas?
 How can I build my own ground station?

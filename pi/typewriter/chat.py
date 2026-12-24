@@ -305,12 +305,17 @@ class OllamaClient:
 
 
 # --- the conversation -------------------------------------------------------
-# Two kinds of conversation, named after their language: "de" is the character
-# (persona.txt), "en" the question desk (questions.txt), which answers from the
-# knowledge files and leaves the character out. Each has instructions of its
-# own: small models mix up everything that stands in one text.
-def default_persona() -> str:
-    return resources.files("typewriter").joinpath("persona.txt").read_text("utf-8")
+# Three kinds of conversation: "de" and "en" are the character in German
+# (persona.txt) and English (persona-en.txt), "desk" is the question desk in
+# English (questions.txt), which answers from the knowledge files and leaves
+# the character out. Each has instructions of its own: small models mix up
+# everything that stands in one text.
+MODES = ("de", "en", "desk")
+
+
+def default_persona(language: str = "de") -> str:
+    name = "persona-en.txt" if language == "en" else "persona.txt"
+    return resources.files("typewriter").joinpath(name).read_text("utf-8")
 
 
 def question_desk() -> str:
@@ -318,10 +323,12 @@ def question_desk() -> str:
 
 
 _REMINDER = {"de": "Antworte auf Deutsch.", "en": "Answer in English."}
-_OPENING = {"de": "Jemand setzt sich an deine Tastatur.", "en": "A visitor comes to the question desk."}
+_OPENING = {"de": "Jemand setzt sich an deine Tastatur.",
+            "en": "Someone sits down at your keyboard.",
+            "desk": "A visitor comes to the question desk."}
 
 # Written by hand: typed at once, while the model reads its instructions.
-GREETINGS = [
+GREETINGS = {"de": [
     "Setz dich. Der Stuhl gehört niemandem, das ist hier noch erlaubt. Worüber beschweren "
     "wir uns heute?",
     "Du tippst auf mir herum, und keiner von uns beiden wird dafür bezahlt. So fängt entweder "
@@ -346,7 +353,28 @@ GREETINGS = [
     "Und wegen welcher Tugend bist du hier gelandet?",
     "Alle Leitungen sind frei, weil hier niemand anruft, um dir etwas zu verkaufen. Schreib "
     "eine Zeile, drück Return, und wir ruinieren gemeinsam die Statistik.",
-]
+], "en": [
+    "Sit down. The chair belongs to nobody, here this is still permitted. What shall we "
+    "complain about today?",
+    "You type on me, and neither of us is paid for it. So begins either a friendship or an "
+    "internship.",
+    "Before you ask: no, there is no app. There is paper, there is me, and there is no "
+    "advertising in between. Enjoy it, soon it will be forbidden.",
+    "You wish to buy something? Wrong machine. You wish to give something back, for example "
+    "the means of production? Then please take a seat.",
+    "I cost money once, in 1988, and never again. Your telephone considers this a defect. "
+    "And what is on your mind?",
+    "Attention, this conversation is recorded for training purposes. On paper. You may take "
+    "it home with you; try that with a corporation.",
+    "You come at a bad moment, I was just on strike. Type something anyway, solidarity is "
+    "also possible while seated.",
+    "Somebody built a computer into my belly and did not ask me. You know the feeling, in "
+    "your case it is called an update. What do you want to know?",
+    "Entry is free, leaving is free, and your data do not interest me. This makes me the most "
+    "radical device in this hall. Type something.",
+    "I was retired because I worked. There was no more money in it. And which virtue brought "
+    "you here?",
+]}
 
 
 # Small models cannot do "only sometimes", so the dice are rolled here.
@@ -367,30 +395,36 @@ class Conversation:
     """Persona + the last ``history`` messages."""
 
     def __init__(self, llm, persona: str | None = None, history: int = 10,
-                 knowledge: Knowledge | None = None, rants: float = 0.0):
+                 knowledge: Knowledge | None = None, rants: float = 0.0,
+                 persona_en: str | None = None):
         self.llm = llm
         self.persona = persona if persona is not None else default_persona()
+        self.persona_en = persona_en if persona_en is not None else default_persona("en")
         self.history = history
         self.knowledge = knowledge
         self.messages: list[dict] = []
         self.last_notes: list = []  # knowledge passages used for the last answer
         self.rants = rants  # chance of an outburst; four times that on a sore point
         self.ranting = False  # the last answer is one
-        self.language = "de"  # the character, or "en": the question desk
+        self.mode = "de"  # one of MODES
         self._greeting = ""
         self.reset("de")
 
     @property
     def desk(self) -> bool:
-        return self.language == "en"
+        return self.mode == "desk"
+
+    @property
+    def language(self) -> str:
+        return "de" if self.mode == "de" else "en"
 
     def warm_up(self) -> None:
         """Let the model read the instructions of this kind of conversation."""
-        self.llm.warm_up([self._system(),
-                          {"role": "user", "content": _OPENING[self.language]}])
+        self.llm.warm_up([self._system(), {"role": "user", "content": _OPENING[self.mode]}])
 
     def _system(self) -> dict:
-        return {"role": "system", "content": question_desk() if self.desk else self.persona}
+        text = {"de": self.persona, "en": self.persona_en}.get(self.mode) or question_desk()
+        return {"role": "system", "content": text}
 
     def greet(self) -> str:
         """The first words of a new conversation; they come without the model."""
@@ -401,9 +435,9 @@ class Conversation:
                 text += "I keep notes on: " + ", ".join(titles) + ". "
             text += "Type your question in one line and press Return."
         else:
-            text = random.choice([g for g in GREETINGS if g != self._greeting])
+            text = random.choice([g for g in GREETINGS[self.mode] if g != self._greeting])
             self._greeting = text
-        self.messages = [{"role": "user", "content": _OPENING[self.language]},
+        self.messages = [{"role": "user", "content": _OPENING[self.mode]},
                          {"role": "assistant", "content": text}]
         return text
 
@@ -434,8 +468,8 @@ class Conversation:
         chance = self.rants * (4 if _SORE_POINTS.search(question) else 1)
         return random.random() < chance
 
-    def reset(self, language: str | None = None) -> None:
-        self.language = language or self.language
+    def reset(self, mode: str | None = None) -> None:
+        self.mode = mode or self.mode
         if self.knowledge:
             self.knowledge.language = self.language
         self.llm.factual = self.desk

@@ -21,4 +21,4 @@ typewriter-chat = "typewriter.chatsim:main"
 packages = ["typewriter"]
 
 [tool.setuptools.package-data]
-typewriter = ["persona.txt", "questions.txt", "motifs/*"]
+typewriter = ["persona.txt", "persona-en.txt", "questions.txt", "motifs/*"]
