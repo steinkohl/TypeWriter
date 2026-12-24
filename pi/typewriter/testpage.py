@@ -140,7 +140,7 @@ def main(argv=None) -> None:
                    help="characters per inch set on the typewriter (%(default)s)")
     p.add_argument("--margins", default="20,15,20,20", metavar="L,R,T,B",
                    help="margins in mm: left, right, top, bottom (%(default)s)")
-    p.add_argument("--no-feed", action="store_true", help="no page feed at the end")
+    p.add_argument("--no-feed", action="store_true", help="do not mark the sheet as full at the end")
     p.add_argument("--stdout", action="store_true", help="only print the page here")
     p.add_argument("--host", default="localhost", help="host running typewriterd (%(default)s)")
     p.add_argument("--port", type=int, default=9100)

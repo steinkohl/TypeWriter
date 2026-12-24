@@ -12,6 +12,9 @@ cancels the job.
 Code + Q stops everything: the running job, all queued ones and the
 conversation. After that it is an ordinary typewriter again.
 
+Sheets are put in by hand. When one is full, typewriterd waits until Code + N
+says that a new one is in place.
+
 With ``--chat`` the typewriter can also talk (see chat.py): Code + A starts a
 conversation in German, Code + S one in English. Then every line typed on the
 keyboard is answered by a local LLM.
@@ -38,9 +41,10 @@ log = logging.getLogger("typewriterd")
 MAX_JOB_BYTES = 1 << 20
 PERSONA_FILE = "/etc/typewriter/persona.txt"  # used instead of the built-in one if it exists
 
-# Together with Code; these three have no function on the KX-R191 (manual, 4-1).
+# Together with Code; these have no function on the KX-R191 (manual, 4-1).
 CHAT_KEYS: dict[keymap.Key, str] = {keymap.BASE["a"]: "de", keymap.BASE["s"]: "en"}
 QUIT_KEY: keymap.Key = keymap.BASE["q"]
+SHEET_KEY: keymap.Key = keymap.BASE["n"]
 
 
 @dataclass
@@ -58,7 +62,6 @@ class Config:
     hold_scans: int = 2
     leading_newline: bool = True
     page_lines: int = 60  # then wait for a new sheet (A4: 60); 0 = never
-    paper_wait_ms: int = 5000  # after Code + Return, until the sheet is in
     simulate: bool = False
     # Morse code on the caps lock LED ("" = silent)
     morse_unit_ms: int = 120
@@ -132,13 +135,12 @@ class Typewriter:
         self._job_quits = 0  # that number for the job being typed
         self._cancel = threading.Event()
         self._code_held = False
-        # the sheet: Code + Return (paper feed) starts a new one
+        # the sheet: Code + N starts a new one
         self._line = 0  # lines used, by the Pi or on the keyboard
         self._column = 0
         self._paper_asked = False  # the request for a new sheet is already typed
         self._awaiting_paper = False
-        self._spaces = 0  # typed on the keyboard while waiting for paper
-        self._paper_in = 0.0  # time from which the new sheet can be typed on
+        self._sheet_in = threading.Event()
         self._printing = False
         self._model_loaded = False  # chat: model in memory (loaded at start)
         self._model_lock = threading.Lock()
@@ -271,8 +273,13 @@ class Typewriter:
         if down and key == QUIT_KEY and self._code_held:
             self.quit()
             return
-        if down and key in (keymap.RETURN, keymap.SPACE) and not self._printing:
-            self._paper_key(key)
+        if down and key == SHEET_KEY and self._code_held:
+            log.info("Code + N: new sheet")
+            self._line, self._paper_asked = 0, False
+            self._sheet_in.set()
+            return
+        if down and key == keymap.RETURN and not self._printing:
+            self._line += 1  # typed by hand
         dec = self._decoder
         if dec is None:
             return
@@ -406,16 +413,21 @@ class Typewriter:
     def _type(self, link: Link, taps, own_pages: bool = False) -> None:
         cfg = self.config
         limit = 0 if own_pages else cfg.page_lines
-        fed = False  # page feed typed: the next character needs a new sheet
+        fed = False  # after \f: the next character needs a new sheet
         for tap in taps:
             if self._cancelled():
                 link.cancel()
                 raise JobCancelled()
-            if fed or (limit and self._line >= limit):
-                if tap.is_return and not fed:
+            if tap.is_return and len(tap.keys) > 1:  # \f: this sheet is done
+                self._line = max(self._line, cfg.page_lines)
+                fed = True
+                if not self._column:
+                    continue
+                tap = keymap.Tap((keymap.RETURN,), is_return=True)  # no paper feed
+            elif cfg.page_lines and (fed or (limit and self._line >= limit)):
+                if tap.is_return:
                     continue  # no blank lines at the end of a sheet
-                if cfg.page_lines:
-                    self._new_sheet(link, ask=not fed)
+                self._new_sheet(link)
                 fed = False
             if tap.is_return:
                 gap = cfg.return_gap_ms + cfg.return_gap_per_col_ms * self._column
@@ -425,9 +437,6 @@ class Typewriter:
                 gap = cfg.key_gap_ms
                 self._column += 1
             link.tap(tap.keys, gap)
-            if tap.is_return and len(tap.keys) > 1:  # \f
-                self._line = 0
-                fed = True
 
     def _keep_together(self, text: str) -> None:
         """A picture or short job that would fit on one sheet, but not on the
@@ -436,12 +445,11 @@ class Typewriter:
         if limit and 8 <= lines <= limit < self._line + lines:
             self._line = limit
 
-    def _new_sheet(self, link: Link, ask: bool) -> None:
-        """Wait until somebody has put in a new sheet. The keyboard works
-        meanwhile: Code + Return feeds the paper, and typing goes on after it.
-        If the sheet is in already, the space bar goes on at once."""
+    def _new_sheet(self, link: Link) -> None:
+        """Wait until somebody has put in a new sheet by hand and pressed
+        Code + N. The keyboard works meanwhile, to line up the paper."""
         cfg = self.config
-        if ask and not self._paper_asked:
+        if not self._paper_asked:
             language = self._conversation.language if self.chatting else "de"
             for tap in keymap.taps_for_text(NEW_SHEET_TEXT[language] + "\n"):
                 if self._cancelled():
@@ -450,14 +458,13 @@ class Typewriter:
                 link.tap(tap.keys, cfg.return_gap_ms + 70 * cfg.return_gap_per_col_ms
                          if tap.is_return else cfg.key_gap_ms)
         self._paper_asked = True
-        self._paper_in = 0.0
-        self._spaces = 0
-        log.info("waiting for a new sheet of paper (Code + Return)")
+        self._sheet_in.clear()
+        log.info("waiting for a new sheet of paper (Code + N)")
         self._awaiting_paper = True
         self._printing = False
         link.set_passthrough(True)
         try:
-            while not self._paper_in or time.monotonic() < self._paper_in or self._code_held:
+            while not self._sheet_in.is_set() or self._code_held:
                 if self._cancelled():
                     raise JobCancelled()
                 self._stop.wait(0.05)
@@ -465,24 +472,8 @@ class Typewriter:
             self._awaiting_paper = False
         self._printing = True
         link.set_passthrough(False)
-        for _ in range(self._spaces):  # the space bar has moved the carriage
-            link.tap((keymap.CURSOR_LEFT,), cfg.key_gap_ms)
         self._line = self._column = 0
         self._paper_asked = False
-        log.info("new sheet")
-
-    def _paper_key(self, key: keymap.Key) -> None:
-        """RETURN or space on the keyboard while the machine is not typing."""
-        now = time.monotonic()
-        if key == keymap.RETURN and self._code_held:
-            self._line, self._paper_asked = 0, False
-            self._spaces = 0  # the carriage returns
-            self._paper_in = now + self.config.paper_wait_ms / 1000
-        elif key == keymap.RETURN:
-            self._line += 1
-        elif self._awaiting_paper and not self._code_held:
-            self._spaces += 1
-            self._paper_in = now + self.config.paper_wait_ms / 5000
 
     # -- printing ----------------------------------------------------------
     def _print(self, text: str) -> None:
@@ -519,8 +510,8 @@ LOADING_TEXT = {
     "en": "One moment, I must first warm up. Kindly fetch yourself a coffee.",
 }
 NEW_SHEET_TEXT = {
-    "de": "(Blatt voll. Neues einlegen, dann Code + Return.)",
-    "en": "(Sheet full. Insert a new one, then press Code + Return.)",
+    "de": "(Blatt voll. Neues einlegen, dann Code + N.)",
+    "en": "(Sheet full. Insert a new one, then press Code + N.)",
 }
 NO_ANSWER_TEXT = {
     "de": "(Kein Anschluss unter dieser Nummer: das Sprachmodell antwortet nicht.)",

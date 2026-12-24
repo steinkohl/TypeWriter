@@ -525,15 +525,13 @@ class CodeKeysTest(unittest.TestCase):
 class NewSheetTest(CodeKeysTest):
     test_languages_and_restart = test_quit_stops_answer_model_and_queue = None
     test_quit_without_chat = None
-    ASK = "(Blatt voll. Neues einlegen, dann Code + Return.)\n"
+    ASK = "(Blatt voll. Neues einlegen, dann Code + N.)\n"
 
     def feed(self):
-        for k, down in ((keymap.CODE, True), (keymap.RETURN, True),
-                        (keymap.RETURN, False), (keymap.CODE, False)):
-            self.fake.press(k, down)
+        self.code("n")
 
     def printer(self, **options):
-        return self.start(**{**dict(chat=False, page_lines=10, paper_wait_ms=100,
+        return self.start(**{**dict(chat=False, page_lines=10,
                                     leading_newline=False), **options})
 
     def test_long_job_waits_for_paper(self):
@@ -541,7 +539,7 @@ class NewSheetTest(CodeKeysTest):
         tw.submit("\n".join(f"line {i}" for i in range(1, 16)).encode())
         self.until(lambda: tw._awaiting_paper)
         self.assertTrue(self.fake.text.endswith("line 10\n" + self.ASK))
-        self.assertTrue(self.fake.passthrough)  # Code + Return must reach the typewriter
+        self.assertTrue(self.fake.passthrough)  # to line up the paper
         threading.Event().wait(0.3)
         self.assertNotIn("line 11", self.fake.text)
         self.feed()
@@ -557,12 +555,16 @@ class NewSheetTest(CodeKeysTest):
         self.assertNotIn("Blatt", self.fake.text)
         tw.submit(b"more")
         self.until(lambda: tw._awaiting_paper)
-        self.fake.press(keymap.SPACE)  # the sheet is in already
-        self.fake.press(keymap.SPACE, False)
+        for key in (keymap.RETURN, keymap.SPACE):  # lining up the paper
+            self.fake.press(key)
+            self.fake.press(key, False)
+        threading.Event().wait(0.2)
+        self.assertTrue(tw._awaiting_paper)
+        self.feed()
         tw.wait_idle()
-        self.assertTrue(self.fake.text.endswith(self.ASK + "\bmore\n"))
+        self.assertTrue(self.fake.text.endswith(self.ASK + "more\n"))
 
-    def test_lines_by_hand_and_paper_feed_count(self):
+    def test_lines_by_hand_and_code_n_count(self):
         tw = self.printer()
         for _ in range(7):
             self.fake.press(keymap.RETURN)
@@ -584,13 +586,15 @@ class NewSheetTest(CodeKeysTest):
         tw = self.printer()
         tw.submit(b"x\n" * 15 + b"\f")  # its own page length, nothing after it
         tw.wait_idle()
-        self.assertTrue(self.fake.text.endswith("x\n\x0c"))
+        self.assertTrue(self.fake.text.endswith("x\n"))
+        self.feed()
+        self.until(lambda: tw._line == 0)
         tw.submit(b"one\ftwo")
         self.until(lambda: tw._awaiting_paper)
-        self.assertNotIn("Blatt", self.fake.text)  # no paper to type on
         self.feed()
         tw.wait_idle()
-        self.assertTrue(self.fake.text.endswith("one\x0ctwo\n"))
+        self.assertTrue(self.fake.text.endswith("one\n" + self.ASK + "two\n"))
+        self.assertNotIn("\x0c", self.fake.text)  # never feeds paper
 
     def test_quit_and_off(self):
         tw = self.printer()
@@ -605,7 +609,7 @@ class NewSheetTest(CodeKeysTest):
         self.assertEqual(self.fake.text, "x\n" * 200)
 
     def test_new_conversation_while_waiting(self):
-        tw = self.start(chat=True, page_lines=10, paper_wait_ms=100,
+        tw = self.start(chat=True, page_lines=10,
                         llm=FakeLLM("Zeile.\n" * 14))
         self.code("a")
         self.until(lambda: tw._awaiting_paper)

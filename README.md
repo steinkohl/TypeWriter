@@ -194,7 +194,7 @@ dead key. These control characters are also allowed in the text:
 
 | Character | Typewriter function |
 |-----------|---------------------|
-| `\f` (0x0C) | page feed, then wait for a new sheet if more text follows |
+| `\f` (0x0C) | end of the sheet: wait for a new one before typing more |
 | 0x0E | bold on/off |
 | 0x0F | underline on/off |
 | 0x11 | automatic line feed |
@@ -203,15 +203,15 @@ dead key. These control characters are also allowed in the text:
 ### End of the sheet
 
 After 60 lines (`--page-lines`, 89 suit A3, 0 switches it off) typewriterd types
-"(Blatt voll. Neues einlegen, dann Code + Return.)" and waits. Put in a sheet
-and press **Code + Return**, the typewriter's own paper feed: typing goes on
-five seconds later. If the sheet is already in place, press the **space bar**
-instead. Code + Q gives up. A picture or a short job that does not fit on the
+"(Blatt voll. Neues einlegen, dann Code + N.)" and waits. Put in a sheet by
+hand, line it up, move the carriage to the start of the line and press
+**Code + N** ("new sheet"): typing goes on. typewriterd never feeds paper
+itself. Code + Q gives up. A picture or a short job that does not fit on the
 rest of the sheet starts on a new one. Jobs with `\f` have their own page
 length and only wait at the `\f`.
 
 The lines are counted, also those typed by hand; there is no paper sensor. So
-always feed new paper with Code + Return, which starts the count again.
+press Code + N after every change of paper, also when nothing is waiting.
 
 ### Test page (DIN A4 / A3)
 
