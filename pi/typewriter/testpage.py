@@ -150,23 +150,23 @@ HOWTO_TEXT = [
         "Eine Zeile tippen, dann RETURN drücken.",
         "Warten. Wackelt der Wagen, denkt sie nach. Solange sie denkt und tippt, "
         "ist die Tastatur gesperrt.",
-        "Antworten, widersprechen, weiterstreiten. Für die Nächsten wieder CODE + A.",
+        "Widersprechen, weiterstreiten. Für die Nächsten wieder CODE + A.",
     ], 'Sie malt auch: "Welche Motive hast du?" oder "Male mir eine Rakete".'),
     ("HOW IT WORKS", [
         "Hold CODE and tap S. The machine greets you.",
         "Type one line, then press RETURN.",
         "Wait. If the carriage wiggles, it is thinking. The keyboard is locked while it "
         "thinks and types.",
-        "Answer, disagree, argue on. For the next visitor press CODE + S again.",
+        "Disagree, argue on. For the next visitor press CODE + S again.",
     ], 'It also draws: "What can you draw?" or "Draw me a rocket".'),
 ]
 HOWTO_PAPER = [
-    "Blatt voll? Neues von Hand einlegen, Wagen an den Zeilenanfang, CODE + N.",
-    "Sheet full? Put in a new one by hand, carriage to the start of the line, CODE + N.",
+    "Blatt voll? Neues einlegen, Wagen an den Zeilenanfang, CODE + N.",
+    "Sheet full? Put in a new one, carriage to the left, CODE + N.",
 ]
 HOWTO_END = [
-    "Das Sprachmodell läuft in der Maschine, ohne Internet. Es irrt sich gern.",
-    "The language model runs inside the machine, offline. It is often wrong.",
+    "Das Sprachmodell läuft hier drin, ohne Internet. Es irrt sich gern.",
+    "The language model runs in here, offline. It is often wrong.",
 ]
 
 
