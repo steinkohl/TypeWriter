@@ -9,6 +9,9 @@ on the machine) and 6 lines per inch. The page is laid out for the given
 margins; the left margin itself is set on the typewriter (the text starts
 where the carriage starts). typewriterd puts an empty line before every job
 (--no-leading-newline switches that off), which shifts everything down by one.
+
+--howto types a page for visitors instead: how to talk to the typewriter, in
+German and English, to lay next to the machine.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import datetime
 import socket
 import sys
 
-from . import keymap
+from . import art, keymap
 
 MM_PER_INCH = 25.4
 LINES_PER_INCH = 6
@@ -132,6 +135,71 @@ def build(paper: str = "a4", pitch: int = 10,
     return text
 
 
+# (keys, German, English); the keys are those of daemon.py
+HOWTO_KEYS = [
+    ("CODE + A", "Plaudern auf Deutsch", "chat in German"),
+    ("CODE + S", "Plaudern auf Englisch", "chat in English"),
+    ("CODE + F", "Fragen zu Projekten (Englisch)", "ask about the projects"),
+    ("CODE", "Antwort abbrechen", "stop the answer"),
+    ("CODE + N", "neues Blatt ist eingelegt", "new sheet is in place"),
+    ("CODE + Q", "Schluss, nur noch tippen", "quit, just a typewriter"),
+]
+HOWTO_TEXT = [
+    ("SO GEHT ES", [
+        "CODE gedrückt halten und A antippen. Die Maschine begrüßt dich.",
+        "Eine Zeile tippen, dann RETURN drücken.",
+        "Warten. Wackelt der Wagen, denkt sie nach. Solange sie denkt und tippt, "
+        "ist die Tastatur gesperrt.",
+        "Antworten, widersprechen, weiterstreiten. Für die Nächsten wieder CODE + A.",
+    ], 'Sie malt auch: "Welche Motive hast du?" oder "Male mir eine Rakete".'),
+    ("HOW IT WORKS", [
+        "Hold CODE and tap S. The machine greets you.",
+        "Type one line, then press RETURN.",
+        "Wait. If the carriage wiggles, it is thinking. The keyboard is locked while it "
+        "thinks and types.",
+        "Answer, disagree, argue on. For the next visitor press CODE + S again.",
+    ], 'It also draws: "What can you draw?" or "Draw me a rocket".'),
+]
+HOWTO_PAPER = [
+    "Blatt voll? Neues von Hand einlegen, Wagen an den Zeilenanfang, CODE + N.",
+    "Sheet full? Put in a new one by hand, carriage to the start of the line, CODE + N.",
+]
+HOWTO_END = [
+    "Das Sprachmodell läuft in der Maschine, ohne Internet. Es irrt sich gern.",
+    "The language model runs inside the machine, offline. It is often wrong.",
+]
+
+
+def build_howto(paper: str = "a4", pitch: int = 10,
+                margin_mm: tuple[float, float, float, float] = (20, 15, 20, 20),
+                feed: bool = True) -> str:
+    """How to talk to the typewriter, for visitors."""
+    cols, rows = page_size(paper, pitch, margin_mm)
+    width = min(cols, 70)  # longer lines are hard to read, and typewriterd wraps them
+    if width < 60:
+        raise ValueError("page too small for the how-to page")
+    lines = art.banner("HOW TO", width, stretch=True).split("\n")
+    lines += ["", f"{BOLD}{'SCHREIBMASCHINE'.center(width).rstrip()}{BOLD}", ""]
+    for title, steps, extra in HOWTO_TEXT:
+        lines.append(f"{BOLD}{title}{BOLD}")
+        for n, step in enumerate(steps, 1):
+            first, *rest = _wrap(step, width - 3)
+            lines += [f"{n}. {first}"] + ["   " + line for line in rest]
+        lines += _wrap(extra, width) + [""]
+    lines.append(f"{BOLD}TASTEN / KEYS{BOLD}")
+    for keys, german, english in HOWTO_KEYS:
+        lines.append(f"{BOLD}{keys}{BOLD}{' ' * (10 - len(keys))}{german:<32}{english}")
+    lines.append("")
+    for text in HOWTO_PAPER:
+        lines += _wrap(text, width)
+    lines.append("")
+    for text in HOWTO_END:
+        lines += _wrap(text, width)
+    if len(lines) > rows:
+        raise ValueError("page too small for the how-to page")
+    return "\n".join(lines) + "\n" + ("\x0c" if feed else "")
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="Print a test page for DIN A4 or A3 paper")
     p.add_argument("paper", nargs="?", choices=sorted(PAPER_MM), default="a4",
@@ -141,6 +209,8 @@ def main(argv=None) -> None:
     p.add_argument("--margins", default="20,15,20,20", metavar="L,R,T,B",
                    help="margins in mm: left, right, top, bottom (%(default)s)")
     p.add_argument("--no-feed", action="store_true", help="do not mark the sheet as full at the end")
+    p.add_argument("--howto", action="store_true",
+                   help="instead: how to talk to the typewriter, for visitors (German and English)")
     p.add_argument("--stdout", action="store_true", help="only print the page here")
     p.add_argument("--host", default="localhost", help="host running typewriterd (%(default)s)")
     p.add_argument("--port", type=int, default=9100)
@@ -152,7 +222,7 @@ def main(argv=None) -> None:
     except ValueError:
         p.error("--margins needs four numbers: left,right,top,bottom")
     try:
-        page = build(a.paper, a.pitch, margins, feed=not a.no_feed)
+        page = (build_howto if a.howto else build)(a.paper, a.pitch, margins, feed=not a.no_feed)
     except ValueError as exc:
         p.error(str(exc))
 
@@ -161,7 +231,7 @@ def main(argv=None) -> None:
         return
     cols, rows = page_size(a.paper, a.pitch, margins)
     print(f"DIN {a.paper.upper()}, {a.pitch} cpi: {cols} characters x {rows} lines.")
-    if cols > 70:
+    if cols > 70 and not a.howto:
         print(f"Note: typewriterd wraps at --width (default 70). For full lines start it with "
               f"--width {cols} (TYPEWRITERD_OPTS in /etc/default/typewriterd).")
     if a.paper == "a3":

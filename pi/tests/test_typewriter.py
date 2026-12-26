@@ -230,6 +230,20 @@ class KeyWalkTest(unittest.TestCase):
             self.assertEqual({c for c in page if c != "\n" and keymap.taps_for_char(c) is None},
                              set())
 
+    def test_howto_page(self):
+        from typewriter import daemon, testpage
+        for paper, pitch in (("a4", 10), ("a4", 12), ("a3", 10)):
+            page = testpage.build_howto(paper, pitch)
+            plain = page.replace(testpage.BOLD, "").rstrip("\x0c").split("\n")[:-1]
+            self.assertLessEqual(len(plain), 59)
+            self.assertLessEqual(max(map(len, plain)), 70)
+            self.assertEqual({c for c in page if c != "\n" and keymap.taps_for_char(c) is None},
+                             set())
+            self.assertEqual(page.count(testpage.BOLD) % 2, 0)
+        keys = {k[-1].lower() for k, _, _ in testpage.HOWTO_KEYS if "+" in k}
+        used = [*daemon.CHAT_KEYS, daemon.QUIT_KEY, daemon.SHEET_KEY]
+        self.assertEqual({keymap.BASE[k] for k in keys}, set(used))
+
     def test_bridges(self):
         good = ["low 10"] + [f"short {wt.MB_COL_PINS[k]} {wt.MB_ROW_PINS[k]}"
                              for k in (0, 1, 2, 3, 6, 7, 8, 9)]

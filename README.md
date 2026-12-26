@@ -219,6 +219,7 @@ press Code + N after every change of paper, also when nothing is waiting.
 typewriter-testpage                  # A4, 10 cpi
 typewriter-testpage a3 --pitch 12    # A3 portrait, 12 cpi
 typewriter-testpage a4 --stdout      # only show it here
+typewriter-testpage --howto          # instructions for visitors, German and English
 ```
 
 Rulers across the full line width, every printable character, pangrams,
