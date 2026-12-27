@@ -151,14 +151,14 @@ HOWTO_TEXT = [
         "Warten. Wackelt der Wagen, denkt sie nach. Solange sie denkt und tippt, "
         "ist die Tastatur gesperrt.",
         "Widersprechen, weiterstreiten. Für die Nächsten wieder CODE + A.",
-    ], 'Sie malt auch: "Welche Motive hast du?" oder "Male mir eine Rakete".'),
+    ], 'Sie malt auch: "Welche Motive hast du?" oder "Drucke eine Rakete".'),
     ("HOW IT WORKS", [
         "Hold CODE and tap S. The machine greets you.",
         "Type one line, then press RETURN.",
         "Wait. If the carriage wiggles, it is thinking. The keyboard is locked while it "
         "thinks and types.",
         "Disagree, argue on. For the next visitor press CODE + S again.",
-    ], 'It also draws: "What can you draw?" or "Draw me a rocket".'),
+    ], 'It also draws: "What can you draw?" or "Print a rocket".'),
 ]
 HOWTO_PAPER = [
     "Blatt voll? Neues einlegen, Wagen an den Zeilenanfang, CODE + N.",

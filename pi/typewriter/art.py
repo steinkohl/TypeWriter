@@ -57,7 +57,7 @@ MOTIFS: dict[str, Motif] = {
     "satellite": Motif("ein Satellit", "a satellite",
                   r"satellit\w*|satellite\w*|cubesat\w*|beesat\S*|sonde|probe", 44),
     "star": Motif("ein Stern", "a star", r"sterne?|stars?", 28),
-    "cat": Motif("eine sitzende Katze", "a sitting cat", r"kater", 34),
+    "cat": Motif("eine sitzende Katze", "a sitting cat", r"kater|sitzende katze|sitting cat", 34),
     "kitty": Motif("ein Katzenkopf", "a cat's head", r"katzen?\w*|kätzchen|cats?|kitty|kitten", 40),
     "maneki": Motif("eine Winkekatze", "a lucky cat",
                   r"winkekatze\w*|glückskatze\w*|maneki\S*|lucky cat", 40),
@@ -86,8 +86,33 @@ _DRAW = re.compile(
     r"|\b(?:zeig\w*|druck\w*|tipp\w*|show|print|type)\b.*logos?\b", re.IGNORECASE)
 
 
+# Orders like "Print the lucky cat", "Kannst du mir eine Rakete drucken?"
+_POLITE = (r"^\W*(?:(?:please|bitte|now|jetzt|and|und|can you|could you|would you|kannst du|"
+           r"könntest du)\s+)*")
+_PRINT = re.compile(
+    _POLITE + r"(?:print|druck\w*)\b|^\W*(?:bitte\s+)?(?:kannst|könntest)\s+du\b.*\bdrucken\b",
+    re.IGNORECASE)
+# These say less: only with the name of a motif, and "Show me how a satellite
+# works" is a question. Logos need the word "logo" here (see _DRAW), because
+# "Show me BEECON" may ask for the project.
+_SHOW = re.compile(_POLITE + r"(?:show|give|type|make|zeig\w*|gib|tipp\w*|mach\w*)\b"
+                   r"(?!.*\b(?:how|what|why|where|when|who|wie|was|warum|wo|wann|wer|about|über)\b)",
+                   re.IGNORECASE)
+_LOGOS = ("logo", "beecon", "lsf", "sidloc", "esd")
+
+
+def _named(text: str) -> str | None:
+    """The motif whose name is in the text; "the 40C3 lucky cat" is the cat."""
+    for name in sorted(MOTIFS, key=lambda n: (n == "logo") - (n == "maneki")):
+        if re.search(rf"\b(?:{MOTIFS[name].words})\b", text, re.IGNORECASE):
+            return name
+    return None
+
+
 def wants_picture(text: str) -> bool:
-    return bool(_DRAW.search(text))
+    if _DRAW.search(text) or _PRINT.search(text):
+        return True
+    return bool(_SHOW.search(text)) and (_named(text) or "logo") not in _LOGOS
 
 
 _LIST = re.compile(
@@ -106,12 +131,7 @@ def wants_list(text: str) -> bool:
 
 def requested(text: str) -> str | None:
     """The motif somebody asks for: "Male mir eine Rakete" -> "rocket"."""
-    if not wants_picture(text):
-        return None
-    for name in sorted(MOTIFS, key=lambda n: n != "maneki"):  # before the plain cat
-        if re.search(rf"\b(?:{MOTIFS[name].words})\b", text, re.IGNORECASE):
-            return name
-    return None
+    return _named(text) if wants_picture(text) else None
 
 
 # --- pictures ---------------------------------------------------------------

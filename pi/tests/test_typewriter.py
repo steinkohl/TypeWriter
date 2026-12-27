@@ -244,6 +244,22 @@ class KeyWalkTest(unittest.TestCase):
         used = [*daemon.CHAT_KEYS, daemon.QUIT_KEY, daemon.SHEET_KEY]
         self.assertEqual({keymap.BASE[k] for k in keys}, set(used))
 
+    def test_picture_orders(self):
+        from typewriter import art
+        for text, name in (("Print the 40c3 winkekatze", "maneki"), ("Print kitty", "kitty"),
+                           ("print a rocket please", "rocket"), ("Print BEECON", "beecon"),
+                           ("Please show me a robot", "robot"), ("Drucke ESD", "esd"),
+                           ("Kannst du mir eine Rakete drucken?", "rocket"),
+                           ("Zeig mir die Katze", "kitty"), ("Print the 40C3 logo", "logo"),
+                           ("Draw a sitting cat", "cat")):
+            self.assertEqual(art.requested(text), name, text)
+        self.assertTrue(art.wants_picture("Print a dog"))  # declined, with the list
+        for text in ("Show me BEECON", "Show me how a satellite works", "What is a satellite?",
+                     "Zeig mir, wie eine Rakete fliegt", "Are you just a printer?",
+                     "Mein Drucker will ein Abo", "I have a cat", "Kannst du mir helfen?",
+                     "Give me a reason", "Do you print money?", "Tell me about BEESAT-1"):
+            self.assertFalse(art.wants_picture(text), text)
+
     def test_bridges(self):
         good = ["low 10"] + [f"short {wt.MB_COL_PINS[k]} {wt.MB_ROW_PINS[k]}"
                              for k in (0, 1, 2, 3, 6, 7, 8, 9)]
